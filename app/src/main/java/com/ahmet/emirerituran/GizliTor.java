@@ -248,7 +248,7 @@ final class GizliTor {
         return n;
     }
 
-    /** Panik silme: Tor veri klasörünü (guard durumu, önbellekler, torrc) siler, sonra Tor'u durdurur (çıkışta durum dosyası yazılamaz). */
+    /** Panik silme: Tor veri klasörünü (guard durumu, torrc) ve önbellek klasörünü (cache/TorService) siler, sonra Tor'u durdurur (çıkışta durum dosyası yazılamaz). */
     static void wipeData(Context c) {
         File dir = null;
         try { dir = TorService.getTorrc(c).getParentFile(); } catch (Exception ignored) {}
@@ -260,6 +260,8 @@ final class GizliTor {
         }
         try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
         if (dir != null) GizliStore.deleteTree(dir); // çıkışta yeniden oluşan bir şey kaldıysa
+        // tor-android önbelleği ayrı tutar (CacheDirectory = cache/TorService: konsensüs, mikro tanımlar) — Tor kullanıldığının izi
+        GizliStore.deleteTree(new File(c.getCacheDir(), "TorService"));
     }
 
     /** Elle "Anlık değiştir": NEWNYM + mevcut tüm buluşma devrelerini kapat (tam yenileme; onion tanım önbelleği de temizlenir). */
