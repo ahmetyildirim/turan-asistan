@@ -46,8 +46,9 @@ G="./gradlew --no-daemon -q -Pvn=$V -Pvc=$VC"
 $G assembleRelease;                cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V.apk"
 $G assembleRelease -Parm64 -Pslim; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V-arm64.apk"
 for f in "$OUT/turan-asistan-$V.apk" "$OUT/turan-asistan-$V-arm64.apk"; do
-  "$BT/aapt" dump badging "$f" | grep -q "versionCode='$VC' versionName='$V'" || { echo "Sürüm tutmuyor: $f"; exit 1; }
-  "$BT/apksigner" verify --print-certs "$f" | grep -q "$CERT" || { echo "Sertifika tutmuyor: $f"; exit 1; }
+  # Çıktı önce değişkene alınır: "| grep -q" erken çıkınca pipefail altında SIGPIPE yanlış hata veriyordu
+  BADGE=$("$BT/aapt" dump badging "$f"); grep -q "versionCode='$VC' versionName='$V'" <<<"$BADGE" || { echo "Sürüm tutmuyor: $f"; exit 1; }
+  SIGN=$("$BT/apksigner" verify --print-certs "$f"); grep -q "$CERT" <<<"$SIGN" || { echo "Sertifika tutmuyor: $f"; exit 1; }
   echo "TAMAM $(stat -c %s "$f") bayt  $f"
 done
 [ "${DESKTOP:-1}" = 0 ] || tools/build-desktop.sh "$V"
