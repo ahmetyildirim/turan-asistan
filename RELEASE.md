@@ -33,7 +33,7 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 ## Yeni sürüm adımları (HER sürümde hepsi)
 Ön koşul: `/workspace/turan-android` içinde imza bilgisi `keystore.properties` dosyasında (git'e girmez; örnek: `keystore.properties.example`) ya da `TURAN_*` ortam değişkenlerinde. Anahtar dosyası `turan-release.keystore` da git'e girmez. **Anahtar dosyası kaybolursa güncelleme zinciri kırılır**; yedeğini sakla, parolasını kimseyle paylaşma, hiçbir dosyaya/rapora yazma.
 
-1. Kodu değiştir. Web arayüzü kaynağı `/workspace/emir-eri-turan`; `tools/sync-web.sh` bunu depodaki `web/` klasörüne eşitler (xmock.html ve ekran görüntüleri hariç).
+1. Kodu değiştir. Web arayüzü kaynağı `/workspace/emir-eri-turan`; `tools/sync-web.sh` bunu depodaki `web/` klasörüne eşitler (ekran görüntüleri hariç).
 2. Derle + doğrula (sürüm numarasını build.gradle'da da günceller, web'i eşitler, iki APK'yı üretir, sürüm ve sertifikayı kontrol eder):
    ```bash
    tools/release.sh X.Y.Z <versionCode>     # → /workspace/turan-asistan-X.Y.Z.apk ve -arm64.apk
@@ -54,7 +54,8 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 
 ## Test ipuçları (emülatör)
 - `-Pemu` x86_64 ve http izinli derler; `-PupdateUrl=http://10.0.2.2:8098/turan-guncelleme.json` ile yerel test sunucusuna yönlendirilir; `-Pvc=6 -Pvn=1.3.1-test` ile deneme sürümü üretilir.
-- `-PxHome=http://10.0.2.2:8765/xmock.html` X ekranını yerel sahte zaman tüneline yönlendirir (yalnız test; `xmock.html` APK'ya ve web paketine girmez).
+- Birim testleri: `./gradlew testReleaseUnitTest -Pemu` (JUnit: Gizli Hat yeniden deneme, bulut politikası/Gizli Hat yasağı, sahte sunucuyla bulut istemcisi, X kaldırma, görev sıralama/tekrar/tekmil). Web testleri: `node tests/comm.test.js`, `node tests/intent.test.js`, `node tests/tasks.test.js` (`WEB_SRC` ile kaynak klasör; `tests/vectors/tasks.json` Java ve JS tarafının ortak test vektörleridir).
+- Bulut katmanı testi: `CloudClient` yalnız `localhost/127.0.0.1` için http'ye izin verir; emülatörde `adb reverse tcp:18080 tcp:18080` ile yerel sahte OpenAI sunucusu kullanılabilir.
 - `-Pemu -Pslim` R8'li derlemeyi emülatörde denemeye yarar (PdfBox/WorkManager kuralları için).
 - Uygulama günde en fazla bir kez otomatik kontrol eder (“Daha sonra” denen sürüm 3 gün sessiz kalır); Ayarlar → *Güncellemeleri kontrol et* her zaman hemen kontrol eder.
 
@@ -65,6 +66,8 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 - İki cihazlı test: `turan` + `turan2` AVD'leri (emulator-5554/5556), ikisi de gerçek Tor ağına bağlanır. `adb root` (google_apis imajı) ile `kill -3` iş parçacığı dökümü alınabilir.
 
 ## Linux masaüstü (AppImage) notları
+- `desktop/build/` adı kutu yenilenince silinen klasör adlarındandır; `desktop/build/icon.png` git'te durur (`git checkout -- desktop/build/icon.png`), `release.sh` commit öncesi bunu kendisi geri yükler.
+- Masaüstünde bulut komut katmanı, uygulama kilidi, tekmil PDF'i ve hassas bölge yoktur (Ayarlar'da “Linux sürümünde desteklenmiyor” notu). X özeti 1.5.1'de her iki sürümden de kaldırıldı.
 - Kaynak `desktop/` (Electron + electron-builder). Web arayüzü derlemede `web/` → `desktop/app-web/` kopyalanır; `app://turan/` şemasıyla sunulur. `node_modules/`, `dist/`, `app-web/` git'e girmez.
 - Preload yalnız `window.TuranDesktop = {platform, version}` verir; Android köprüsü (`TuranNative`) yoktur. Web arayüzü `html.desktop` sınıfıyla Android'e özgü bölümleri gizler, “Linux sürümünde desteklenmiyor” notunu gösterir (web kaynağında `D`/`NA` değişkenleri, `.desktop-only`/`.desktop-hide` sınıfları).
 - Kutuda FUSE yoktur: test `APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a … --no-sandbox` ile yapılır. `TURAN_SCREENSHOT=/yol.png TURAN_QUIT=1` ortam değişkenleri ekran görüntüsü alıp çıkar; `TURAN_DEBUG=1` tüm web konsolunu yazar (hatalar her zaman yazılır).

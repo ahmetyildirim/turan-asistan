@@ -288,7 +288,7 @@ public class Archive extends SQLiteOpenHelper {
         return o.put("answer", sb.toString()).put("mode", "extract").put("weak", weak);
     }
 
-    boolean hasAi() { return !Store.prefs(ctx).getString("ai_key", "").trim().isEmpty(); }
+    boolean hasAi() { return AiSecrets.has(ctx); }
 
     static String trim(String s, int n) { return s.length() > n ? s.substring(0, n) + "…" : s; }
 

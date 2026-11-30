@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -99,13 +100,6 @@
         </activity-alias>
 
         <activity
-            android:name=".XActivity"
-            android:exported="false"
-            android:label="X Zaman Tüneli"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-
-        <activity
             android:name=".GizliActivity"
             android:exported="false"
             android:label="Gizli Hat"
@@ -151,6 +145,18 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
+
+        <service
+            android:name=".SecureZoneTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat"
+            android:label="Hassas bölge"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
 
         <service
             android:name=".VoiceTile"

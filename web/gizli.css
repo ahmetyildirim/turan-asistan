@@ -75,3 +75,5 @@ ul.plain{padding-left:0;list-style:none}ul.plain li{margin:10px 0}
 .safety{font-size:20px;letter-spacing:1px;text-align:center;white-space:pre;background:#0e1410;border-radius:10px;padding:12px;margin:8px 0}
 .prog{font-size:11px;color:var(--acc)}
 .banner .mono{word-break:break-all;overflow-wrap:anywhere}
+.battBadge{display:block;width:100%;margin-top:8px;font-size:12.5px;text-align:left;border:1px solid #d9a441;color:#f0c36a;background:rgba(217,164,65,.08)}
+.battBadge.hidden{display:none}

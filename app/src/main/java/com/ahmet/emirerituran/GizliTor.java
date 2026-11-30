@@ -79,8 +79,11 @@ final class GizliTor {
     private void writeTorrc() {
         try {
             File f = TorService.getTorrc(ctx); f.getParentFile().mkdirs();
+            // v1.5.1: CircuitBuildTimeout/LearnCircuitBuildTimeout geçersiz kılınmaz → Tor'un uyarlanır devre zaman aşımı (Tor Browser/Orbot varsayılanı).
+            // SocksPort: ExtendedErrors (onion hata kodları 0xF0–0xF7 → akıllı yeniden deneme); HTTPTunnelPort kapalı (gereksiz yerel dinleyici yok).
+            // Bağlantı dolgusu (ConnectionPadding), vanguards-lite ve guard kalıcılığı Tor varsayılanında bırakılır (karşı istihbarat korumaları).
             String rc = "ClientOnly 1\nSafeLogging 1\nLog warn stdout\nDisableNetwork 0\n"
-                    + "CircuitBuildTimeout 60\nLearnCircuitBuildTimeout 0\nKeepalivePeriod 120\n";
+                    + "KeepalivePeriod 120\nSocksPort auto ExtendedErrors\nHTTPTunnelPort 0\n";
             try (FileOutputStream o = new FileOutputStream(f)) { o.write(rc.getBytes("UTF-8")); }
         } catch (Exception e) { error = "torrc yazılamadı"; }
     }
@@ -100,8 +103,11 @@ final class GizliTor {
                         int p = intArg(bp, "PROGRESS"); String sum = strArg(bp, "SUMMARY");
                         if (p >= 0 && !published) { progress = p; phase = p >= 100 ? (ready ? "Tor bağlı · onion yayınlanıyor" : "Tor bağlı") : "Tor'a bağlanıyor %" + p + (sum != null ? " · " + trSummary(sum) : ""); }
                         if (p >= 100 && !ready) {
-                            socks = s != null ? s.getSocksPort() : -1;
-                            if (socks <= 0) { String l = info("net/listeners/socks"); if (l != null) { String[] t = l.replace("\"", "").split(":"); try { socks = Integer.parseInt(t[t.length - 1].trim()); } catch (Exception ignored) {} } }
+                            // torrc'deki SocksPort (ExtendedErrors) varsayılan dosyadakini geçersiz kılar → gerçek port Tor'dan okunur
+                            socks = -1;
+                            String l = info("net/listeners/socks");
+                            if (l != null) { String first = l.trim().split("\\s+")[0].replace("\"", ""); String[] t = first.split(":"); try { socks = Integer.parseInt(t[t.length - 1].trim()); } catch (Exception ignored) {} }
+                            if (socks <= 0 && s != null) socks = s.getSocksPort();
                             ready = socks > 0;
                             if (ready) { phase = "Tor bağlı · onion yayınlanıyor"; GizliNet.get(ctx).onTorReady(); }
                         }
@@ -117,7 +123,7 @@ final class GizliTor {
 
     private void onEvent(String keyword, String data) {
         if ("HS_DESC".equals(keyword) && data != null && data.startsWith("UPLOADED ") && onionId != null && data.contains(onionId)) {
-            if (!published) { published = true; phase = "Çevrimiçi · onion yayında"; fire(); }
+            if (!published) { published = true; phase = "Çevrimiçi · onion yayında"; fire(); GizliNet.get(ctx).onPublished(); }
         }
     }
 
@@ -152,14 +158,14 @@ final class GizliTor {
     String info(String k) { try { TorControlConnection c = ctl; if (c == null) return null; synchronized (this) { return c.getInfo(k); } } catch (Exception e) { return null; } }
 
     private static int intArg(String s, String k) { String v = strArg(s, k); try { return v == null ? -1 : Integer.parseInt(v); } catch (Exception e) { return -1; } }
-    private static String strArg(String s, String k) {
+    static String strArg(String s, String k) {
         if (s == null) return null; int i = s.indexOf(k + "="); if (i < 0) return null; i += k.length() + 1;
         if (i < s.length() && s.charAt(i) == '"') { int j = s.indexOf('"', i + 1); return j < 0 ? s.substring(i + 1) : s.substring(i + 1, j); }
         int j = s.indexOf(' ', i); return j < 0 ? s.substring(i) : s.substring(i, j);
     }
 
     // ---------- devreler ----------
-    static final class Circ { String id, status, purpose, hsState, rend; long created; List<String[]> path = new ArrayList<>(); }
+    static final class Circ { String id, status, purpose, hsState, rend, socksUser; long created; List<String[]> path = new ArrayList<>(); }
 
     List<Circ> circuits() {
         List<Circ> out = new ArrayList<>(); String cs = info("circuit-status"); if (cs == null) return out;
@@ -168,7 +174,7 @@ final class GizliTor {
             String[] t = line.trim().split(" "); if (t.length < 3) continue;
             Circ c = new Circ(); c.id = t[0]; c.status = t[1];
             if (t[2].startsWith("$")) for (String hop : t[2].split(",")) { String[] h = hop.substring(1).split("[~=]"); c.path.add(new String[]{h[0], h.length > 1 ? h[1] : "?"}); }
-            c.purpose = strArg(line, "PURPOSE"); c.hsState = strArg(line, "HS_STATE"); c.rend = strArg(line, "REND_QUERY");
+            c.purpose = strArg(line, "PURPOSE"); c.hsState = strArg(line, "HS_STATE"); c.rend = strArg(line, "REND_QUERY"); c.socksUser = GizliRetry.unquote(strArg(line, "SOCKS_USERNAME"));
             String tc = strArg(line, "TIME_CREATED"); try { if (tc != null) c.created = f.parse(tc.substring(0, 19)).getTime(); } catch (Exception ignored) {}
             out.add(c);
         }
@@ -220,7 +226,43 @@ final class GizliTor {
         return r;
     }
 
-    /** NEWNYM + mevcut buluşma devrelerini kapat: yeni bağlantılar yeni devrelerden kurulur. */
+    /** v1.5.1: onion tanımını önceden indirir (ilk bağlantıda ~1–1.5 sn kazanç). Bağlantı kurulmaz; yalnız HSDir'lere sorgu gider (bağlanırken de gider). */
+    boolean hsFetch(String onion) {
+        try { TorControlConnection c = ctl; if (c == null || !ready) return false; synchronized (this) { net.freehaven.tor.control.GzControl.hsFetch(c, onion); } return true; }
+        catch (Exception e) { return false; }
+    }
+
+    /**
+     * Otomatik devre değişimi (make-before-break): yeni oturum kurulduktan sonra bu kişiye giden ESKİ dönem istemci buluşma
+     * devrelerini kapatır. Seçim SOCKS kullanıcı adına (gz<cid>e<dönem>) göredir, zamana göre DEĞİL: Tor önceden kurduğu iç
+     * devreleri buluşma devresine çevirir (cannibalize) ve TIME_CREATED o eski kuruluş anını gösterir; zamana göre seçim yeni
+     * oturumun devresini de kapatıyordu (v1.5.1 iki cihazlı testte bulundu).
+     */
+    int closeOldClientRend(String peerOnion, String keepUser) {
+        int n = 0; TorControlConnection c = ctl; if (c == null || peerOnion == null || keepUser == null) return 0;
+        for (Circ ci : circuits()) {
+            if (GizliRetry.isOldRend(ci.purpose, ci.rend, ci.socksUser, peerOnion, keepUser)) {
+                try { synchronized (this) { c.closeCircuit(ci.id, false); } n++; } catch (Exception ignored) {}
+            }
+        }
+        return n;
+    }
+
+    /** Panik silme: Tor veri klasörünü (guard durumu, önbellekler, torrc) siler, sonra Tor'u durdurur (çıkışta durum dosyası yazılamaz). */
+    static void wipeData(Context c) {
+        File dir = null;
+        try { dir = TorService.getTorrc(c).getParentFile(); } catch (Exception ignored) {}
+        if (dir != null) GizliStore.deleteTree(dir);
+        GizliTor t = inst;
+        if (t != null) {
+            t.wantOnline = false; t.ready = false; t.published = false;
+            try { TorControlConnection k = t.ctl; if (k != null) synchronized (t) { k.signal("HALT"); } } catch (Exception ignored) {}
+        }
+        try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+        if (dir != null) GizliStore.deleteTree(dir); // çıkışta yeniden oluşan bir şey kaldıysa
+    }
+
+    /** Elle "Anlık değiştir": NEWNYM + mevcut tüm buluşma devrelerini kapat (tam yenileme; onion tanım önbelleği de temizlenir). */
     int rotate() {
         int n = 0;
         try {

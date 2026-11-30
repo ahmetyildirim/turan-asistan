@@ -19,6 +19,10 @@ public class ActionReceiver extends BroadcastReceiver {
             try {
                 if ("done".equals(op)) {
                     it.put("status", "done"); it.put("closed", Store.isoNow());
+                    // v1.5.1: tekrarlayan görev kapatıldıysa sıradaki örnek hemen oluşturulur
+                    final java.security.SecureRandom r = new java.security.SecureRandom();
+                    Tasks.roll(st.optJSONArray("items"), Tasks.today(System.currentTimeMillis()),
+                            () -> Long.toString(System.currentTimeMillis(), 36) + Integer.toString(r.nextInt(1 << 20), 36), Store.isoNow());
                 } else if ("snooze".equals(op)) {
                     java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US);
                     f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));

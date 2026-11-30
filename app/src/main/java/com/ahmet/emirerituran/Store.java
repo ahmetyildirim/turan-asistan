@@ -91,6 +91,23 @@ public final class Store {
         f.setTimeZone(TimeZone.getTimeZone("UTC")); return f.format(new Date());
     }
 
+    /** v1.5.1: tekrarlayan görevlerin dönemi geldiyse sıradaki örneği oluşturur (uygulama açılmasa da sabah arzında). */
+    static boolean rollRecurring(Context c) {
+        synchronized (LOCK) {
+            try {
+                JSONObject st = getState(c); if (st == null) return false;
+                JSONArray items = st.optJSONArray("items"); if (items == null) return false;
+                final java.security.SecureRandom r = new java.security.SecureRandom();
+                java.util.List<JSONObject> made = Tasks.roll(items, Tasks.today(System.currentTimeMillis()),
+                        () -> Long.toString(System.currentTimeMillis(), 36) + Integer.toString(r.nextInt(1 << 20), 36), isoNow());
+                if (made.isEmpty()) return false;
+                setRaw(c, st.toString());
+                MainActivity.notifyStateChanged();
+                return true;
+            } catch (Exception e) { return false; }
+        }
+    }
+
     // ---------- Arz metni ----------
     static String arzText(JSONObject st) {
         if (st == null) return "";
@@ -102,6 +119,10 @@ public final class Store {
             if (it != null && "open".equals(it.optString("status"))) open.add(it);
         }
         if (open.isEmpty()) return "";
+        // v1.5.1: süresi geçen / bugün / yaklaşan (2 gün) görevler en başta
+        String today = Tasks.today(System.currentTimeMillis());
+        List<JSONObject> soon = Tasks.dueSoon(items, today);
+        open.removeAll(soon);
         Collections.sort(open, new Comparator<JSONObject>() {
             public int compare(JSONObject a, JSONObject b) { return Long.compare(parseIso(a.optString("created")), parseIso(b.optString("created"))); }
         });
@@ -118,6 +139,10 @@ public final class Store {
         // Her tarih grubunda acil işler önce
         for (Map.Entry<String, List<String>> e : groups.entrySet()) e.getValue().addAll(0, urgent.get(e.getKey()));
         StringBuilder sb = new StringBuilder(ARZ_HEAD);
+        if (!soon.isEmpty()) {
+            sb.append("\n⚠ Süresi geçen / yaklaşan:");
+            for (JSONObject it : soon) sb.append("\n• ").append(itemLine(it));
+        }
         for (Map.Entry<String, List<String>> e : groups.entrySet()) {
             sb.append("\n").append(e.getKey()).append(" tarihli:");
             for (String t : e.getValue()) sb.append("\n• ").append(t);
@@ -410,6 +435,7 @@ public final class Store {
 
     /** Arz bildirimi; açık iş yoksa false döner (gönderilmez). */
     static boolean showArz(Context c) {
+        rollRecurring(c);
         String txt = arzText(getState(c));
         if (txt.isEmpty()) return false;
         int n = openCount(getState(c));

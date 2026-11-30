@@ -14,7 +14,6 @@ android {
         // Güncelleme bildirimi (Drive'daki turan-guncelleme.json; kimliği sabit). -PupdateUrl=… ile test için değiştirilebilir.
         // Gizli Hat ekranında FLAG_SECURE (ekran görüntüsü engeli). Yalnız emülatör testinde -PgzTestShots ile kapatılır.
         buildConfigField 'boolean', 'GZ_SECURE', project.hasProperty('gzTestShots') ? 'false' : 'true'
-        buildConfigField 'String', 'X_HOME', '"' + (project.findProperty('xHome') ?: 'https://x.com/home') + '"'
         buildConfigField 'String', 'UPDATE_MANIFEST_URL', '"' + (project.findProperty('updateUrl') ?: 'https://drive.usercontent.google.com/download?id=1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86&export=download&confirm=t') + '"'
         manifestPlaceholders = [cleartext: project.hasProperty('emu') ? 'true' : 'false']
         ndk { abiFilters.addAll(project.hasProperty('emu') ? ['x86_64'] : (project.hasProperty('arm64') ? ['arm64-v8a'] : ['arm64-v8a', 'armeabi-v7a'])) }
@@ -67,7 +66,7 @@ android {
 // Web arayüzünü her derlemede assets/www'ye kopyala
 tasks.register('copyWeb', Copy) {
     // Web arayüzünün kaynağı depodaki web/ klasörü; -PwebDir=/yol ile değiştirilebilir
-    from(project.findProperty('webDir') ?: rootProject.file('web')) { include 'index.html', 'style.css', 'app.js', 'sched.js', 'comm.js', 'gizli.html', 'gizli.css', 'gizli.js', 'manifest.json', 'icons/**' }
+    from(project.findProperty('webDir') ?: rootProject.file('web')) { include 'index.html', 'style.css', 'app.js', 'sched.js', 'comm.js', 'intent.js', 'tasks.js', 'gizli.html', 'gizli.css', 'gizli.js', 'manifest.json', 'icons/**' }
     into "$projectDir/src/main/assets/www"
 }
 preBuild.dependsOn copyWeb
@@ -85,6 +84,8 @@ dependencies {
     implementation 'info.guardianproject:jtorctl:0.4.5.7'
     implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
     implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
 
 // tor-android AAR'ı compileSdk 37 ile derlenmiş olarak işaretli; kütüphane yalnızca standart Service API'si kullanır.

@@ -42,7 +42,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 public class MainActivity extends Activity {
-    private static final int REQ_NOTIF = 10, REQ_VOICE = 11, REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_PICK = 14, REQ_CAMERA = 15, REQ_CMD = 16, REQ_ARCH = 17, REQ_PERM = 18, REQ_LISTEN = 19;
+    private static final int REQ_NOTIF = 10, REQ_VOICE = 11, REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_PICK = 14, REQ_CAMERA = 15, REQ_CMD = 16, REQ_ARCH = 17, REQ_PERM = 18, REQ_LISTEN = 19, REQ_MIC = 20, REQ_UNLOCK = 21, REQ_PDF = 22;
+    // v1.5.1 uygulama kilidi
+    private boolean locked = false, authBusy = false, skipLockOnce = false, promptHeld = false; private long bgAt = 0; private android.view.View lockView; private File pendingPdf;
+    private VoiceInput voice;
     private long archTarget = 0;
     private String listenTag = "";
     private String permAsking = null;
@@ -50,7 +53,7 @@ public class MainActivity extends Activity {
     private final ArrayList<String> pendingJs = new ArrayList<>();
     private String pickTarget = "new";
     private String cameraPath = null;
-    private static WeakReference<MainActivity> current = new WeakReference<>(null);
+    static WeakReference<MainActivity> current = new WeakReference<>(null);
 
     private WebView web;
     private TextToSpeech tts;
@@ -75,8 +78,16 @@ public class MainActivity extends Activity {
         if (b != null) { pickTarget = b.getString("pickTarget", "new"); cameraPath = b.getString("cameraPath"); archTarget = b.getLong("archTarget", 0); listenTag = b.getString("listenTag", ""); }
         current = new WeakReference<>(this);
         Store.ensureChannel(this);
+        XWipe.beforeWebView(this);   // v1.5.1: X özelliği kaldırıldı; kalan X oturum/önbellek verisi bir kez silinir
         web = new WebView(this);
-        setContentView(web);
+        XWipe.afterWebView(this);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.addView(web);
+        lockView = buildLockView(); root.addView(lockView);
+        setContentView(root);
+        applyLockPrefs();
+        if (AppLock.enabled(this)) { locked = true; showLock(true); }
+        SecureZone.refresh(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -153,6 +164,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        checkLock();
         Updater.onResume(this);
         current = new WeakReference<>(this);
         Store.afterChange(this);
@@ -161,7 +173,17 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (!authBusy && !locked) bgAt = android.os.SystemClock.elapsedRealtime();
+        // Eller serbest dinleme yalnızca ön planda: arka plana geçince mikrofon bırakılır.
+        if (voice != null) voice.stop();
+        if (pageReady) js("window.__turanVoicePaused && window.__turanVoicePaused()");
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (voice != null) voice.stop();
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }
@@ -175,6 +197,109 @@ public class MainActivity extends Activity {
 
     private void route(String v) {
         if (v.matches("[a-z]+")) js("window.__turanRoute && window.__turanRoute('" + v + "')");
+    }
+
+    private final android.speech.tts.UtteranceProgressListener ttsDone = new android.speech.tts.UtteranceProgressListener() {
+        @Override public void onStart(String id) {}
+        @Override public void onDone(String id) { js("window.__turanSpoke && window.__turanSpoke()"); }
+        @Override public void onError(String id) { js("window.__turanSpoke && window.__turanSpoke()"); }
+    };
+
+    // ---------- v1.5.1 uygulama kilidi (biyometrik → cihaz PIN/desen yedeği) ----------
+    @Override public void startActivityForResult(Intent i, int code, Bundle o) { if (code != REQ_UNLOCK) skipLockOnce = true; super.startActivityForResult(i, code, o); }
+    @Override public void startActivity(Intent i, Bundle o) { skipLockOnce = true; super.startActivity(i, o); }
+
+    private android.view.View buildLockView() {
+        android.widget.LinearLayout v = new android.widget.LinearLayout(this);
+        v.setOrientation(android.widget.LinearLayout.VERTICAL); v.setGravity(android.view.Gravity.CENTER);
+        v.setBackgroundColor(0xFF1E2616); v.setClickable(true); v.setFocusable(true);
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setText("🔒\nTuran Asistan kilitli\n\nKomutanım, devam etmek için kimliğinizi doğrulayın."); t.setTextColor(0xFFE8EBD9); t.setTextSize(18); t.setGravity(android.view.Gravity.CENTER);
+        android.widget.Button b = new android.widget.Button(this); b.setText("Kilidi aç"); b.setAllCaps(false); b.setOnClickListener(x -> { promptHeld = false; authenticate(); });
+        v.addView(t); v.addView(b);
+        v.setVisibility(android.view.View.GONE);
+        return v;
+    }
+    private void applyLockPrefs() {
+        // Kilit açıkken "Son uygulamalar" önizlemesinde görev listesi görünmesin
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!AppLock.enabled(this));
+    }
+    private void checkLock() {
+        boolean skip = skipLockOnce; skipLockOnce = false;   // her dönüşte tüketilir (eski bayrak sonraki kilidi atlatmasın)
+        if (!AppLock.enabled(this)) { locked = false; showLock(false); return; }
+        if (skip && !locked) return;
+        if (!locked && bgAt > 0 && android.os.SystemClock.elapsedRealtime() - bgAt >= AppLock.timeoutMs(this)) locked = true;
+        if (locked) { showLock(true); if (!authBusy && !promptHeld) ui.postDelayed(this::authenticate, 250); }
+    }
+    @Override protected void onUserLeaveHint() { super.onUserLeaveHint(); promptHeld = false; }
+    private void unlockNow() { promptHeld = false; locked = false; authBusy = false; bgAt = 0; showLock(false); }
+    /** Kilitliyken WebView gizlenir: görev metni ekranda da erişilebilirlik ağacında da görünmez. */
+    private void showLock(boolean on) {
+        lockView.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
+        web.setVisibility(on ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
+        web.setImportantForAccessibility(on ? android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
+    @SuppressWarnings("deprecation")
+    private void authenticate() {
+        if (!locked || authBusy) return;
+        authBusy = true;
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.hardware.biometrics.BiometricPrompt.Builder b = new android.hardware.biometrics.BiometricPrompt.Builder(this)
+                        .setTitle("Turan Asistan").setSubtitle("Komutanım, kilidi açmak için doğrulayın");
+                if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                        | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                else b.setDeviceCredentialAllowed(true);
+                b.build().authenticate(new android.os.CancellationSignal(), getMainExecutor(), new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) { unlockNow(); }
+                    // Vazgeçildiyse istem tekrar tekrar açılmaz; kilit ekranındaki "Kilidi aç" düğmesi bekler
+                    @Override public void onAuthenticationError(int code, CharSequence msg) { authBusy = false; promptHeld = true; }
+                });
+            } else {
+                android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent("Turan Asistan", "Komutanım, kilidi açmak için doğrulayın");
+                if (i == null) { unlockNow(); return; }
+                super.startActivityForResult(i, REQ_UNLOCK, null);
+            }
+        } catch (Exception e) { authBusy = false; Toast.makeText(this, "Doğrulama başlatılamadı: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+    }
+
+    private void startVoice() {
+        if (voice != null) voice.offlineOnly = SecureZone.on(this);
+        if (voice == null) voice = new VoiceInput(this, new VoiceInput.Cb() {
+            @Override public void partial(String t) { js("window.__turanPartial && window.__turanPartial(" + JSONObject.quote(t) + ")"); }
+            @Override public void result(String t, String err, String mode) {
+                js("window.__turanVoice && window.__turanVoice(" + JSONObject.quote(t == null ? "" : t) + "," + (err == null ? "null" : JSONObject.quote(err)) + "," + JSONObject.quote(mode) + ")");
+            }
+            @Override public void state(String st) { js("window.__turanVoiceState && window.__turanVoiceState(" + JSONObject.quote(st) + ")"); }
+        });
+        voice.offlineOnly = SecureZone.on(this);
+        voice.start();
+    }
+
+    private void deliverPdf(File f, String action) {
+        js("window.__turanTekmil && window.__turanTekmil(true," + JSONObject.quote(f.getName()) + ")");
+        if ("save".equals(action)) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, f.getName());
+                    v.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                    Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    try (InputStream in = new FileInputStream(f); OutputStream os = getContentResolver().openOutputStream(u)) { Files.copy(in, os); }
+                    Toast.makeText(this, "Emredersiniz komutanım, İndirilenler klasörüne kaydedildi: " + f.getName(), Toast.LENGTH_LONG).show();
+                } catch (Exception e) { Toast.makeText(this, "Kaydedilemedi: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+            } else {
+                pendingPdf = f;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf").putExtra(Intent.EXTRA_TITLE, f.getName());
+                try { startActivityForResult(i, REQ_PDF); } catch (Exception e) { Toast.makeText(this, "Dosya kaydedici açılamadı.", Toast.LENGTH_LONG).show(); }
+            }
+            return;
+        }
+        Uri u = FileProvider.getUriForFile(this, Files.AUTH, f);
+        Intent s = new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, u)
+                .putExtra(Intent.EXTRA_SUBJECT, TekmilPdf.TITLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(Intent.createChooser(s, "Tekmil raporunu paylaş")); } catch (Exception e) { Toast.makeText(this, "Paylaşılamadı.", Toast.LENGTH_LONG).show(); }
     }
 
     void js(final String code) { ui.post(() -> web.evaluateJavascript(code, null)); }
@@ -254,6 +379,11 @@ public class MainActivity extends Activity {
             js("window.__turanPerm && window.__turanPerm(" + JSONObject.quote(name) + "," + ok + ")");
             return;
         }
+        if (code == REQ_MIC) {
+            boolean ok = res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (ok) startVoice(); else js("window.__turanVoice && window.__turanVoice('', 'perm', '')");
+            return;
+        }
         if (code == REQ_NOTIF) {
             if (!Store.prefs(this).getBoolean("onboarded", false)) onboardExact();
             refreshStatus();
@@ -319,6 +449,16 @@ public class MainActivity extends Activity {
     // ---------- Sonuçlar ----------
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        skipLockOnce = true;
+        if (req == REQ_UNLOCK) { authBusy = false; if (res == RESULT_OK) unlockNow(); else promptHeld = true; return; }
+        if (req == REQ_PDF) {
+            final File src = pendingPdf; pendingPdf = null;
+            if (res == RESULT_OK && data != null && src != null) {
+                try (InputStream in = new FileInputStream(src); OutputStream os = getContentResolver().openOutputStream(data.getData())) { Files.copy(in, os); Toast.makeText(this, "Tekmil raporu kaydedildi komutanım.", Toast.LENGTH_LONG).show(); }
+                catch (Exception e) { Toast.makeText(this, "Kaydedilemedi: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+            }
+            return;
+        }
         super.onActivityResult(req, res, data);
         if (req == REQ_PICK) {
             final ArrayList<Uri> uris = new ArrayList<>();
@@ -498,11 +638,80 @@ public class MainActivity extends Activity {
                 if (tts == null) {
                     tts = new TextToSpeech(MainActivity.this, st -> {
                         ttsReady = st == TextToSpeech.SUCCESS;
-                        if (ttsReady) { tts.setLanguage(Store.TR); tts.setSpeechRate(0.95f); tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "arz"); }
+                        if (ttsReady) { tts.setLanguage(Store.TR); tts.setSpeechRate(0.95f); tts.setOnUtteranceProgressListener(ttsDone); tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "arz"); }
                         else Toast.makeText(MainActivity.this, "Sesli okuma kullanılamıyor.", Toast.LENGTH_LONG).show();
                     });
                 } else if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "arz");
             });
+        }
+
+        // ----- v1.5.1 uygulama içi ses tanıma (çevrimdışı tercihli) -----
+        @JavascriptInterface public String voiceInfo() {
+            try { return new JSONObject().put("sr", VoiceInput.available(MainActivity.this)).put("onDevice", VoiceInput.onDeviceAvailable(MainActivity.this)).toString(); }
+            catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface public void voiceStart() {
+            ui.post(() -> {
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC); return;
+                }
+                startVoice();
+            });
+        }
+        @JavascriptInterface public void voiceStop() { ui.post(() -> { if (voice != null) voice.stop(); }); }
+
+        // ----- v1.5.1 bulut komut katmanı (isteğe bağlı, varsayılan KAPALI; Gizli Hat verisine erişimi yoktur) -----
+        @JavascriptInterface public String cloudStatus() {
+            try {
+                android.content.SharedPreferences p = Store.prefs(MainActivity.this);
+                CloudClient.Config cfg = new CloudClient.Config(p.getString("ai_url", ""), p.getString("ai_model", ""), "");
+                return new JSONObject().put("enabled", p.getBoolean("cloud_cmd", false)).put("secure", SecureZone.on(MainActivity.this)).put("hasKey", AiSecrets.has(MainActivity.this))
+                        .put("host", cfg.host()).put("model", cfg.model).toString();
+            } catch (Exception e) { return "{}"; }
+        }
+        // ----- v1.5.1 hassas bölge modu -----
+        @JavascriptInterface public boolean secureZone() { return SecureZone.on(MainActivity.this); }
+        @JavascriptInterface public void setSecureZone(boolean on) { SecureZone.set(MainActivity.this, on); }
+
+        // ----- v1.5.1 uygulama kilidi -----
+        @JavascriptInterface public String lockInfo() {
+            try { return new JSONObject().put("enabled", AppLock.enabled(MainActivity.this)).put("timeout", AppLock.timeoutMin(MainActivity.this)).put("deviceSecure", AppLock.deviceSecure(MainActivity.this)).toString(); }
+            catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface public String setLock(boolean on, int timeoutMin) {
+            if (on && !AppLock.deviceSecure(MainActivity.this)) return "Telefonda ekran kilidi (PIN, desen ya da parmak izi) tanımlı değil komutanım.";
+            AppLock.set(MainActivity.this, on, timeoutMin);
+            ui.post(MainActivity.this::applyLockPrefs);
+            return "";
+        }
+
+        // ----- v1.5.1 tekmil raporu (PDF) -----
+        @JavascriptInterface public void tekmil(final String range, final String action) {
+            new Thread(() -> {
+                try {
+                    File f = TekmilPdf.makeReport(MainActivity.this, range);
+                    ui.post(() -> deliverPdf(f, action));
+                } catch (Exception e) { js("window.__turanTekmil && window.__turanTekmil(false," + JSONObject.quote(String.valueOf(e.getMessage())) + ")"); }
+            }).start();
+        }
+
+        @JavascriptInterface public void setCloud(boolean on) { Store.prefs(MainActivity.this).edit().putBoolean("cloud_cmd", on).apply(); }
+        @JavascriptInterface public void cloudAsk(final String reqId, final String text, final String ctxJson) {
+            new Thread(() -> {
+                JSONObject out;
+                try {
+                    android.content.SharedPreferences p = Store.prefs(MainActivity.this);
+                    if (SecureZone.on(MainActivity.this)) throw new java.io.IOException("Hassas bölge modu açık; bulut kapalı");
+                    if (!p.getBoolean("cloud_cmd", false)) throw new java.io.IOException("Bulut katmanı kapalı");
+                    CloudClient.Config cfg = new CloudClient.Config(p.getString("ai_url", ""), p.getString("ai_model", ""), AiSecrets.key(MainActivity.this));
+                    JSONObject ctx; try { ctx = new JSONObject(ctxJson == null ? "{}" : ctxJson); } catch (Exception e) { ctx = new JSONObject(); }
+                    out = CloudClient.toJson(CloudClient.ask(cfg, text, ctx, 45000), cfg.host());
+                } catch (Exception e) {
+                    out = new JSONObject();
+                    try { out.put("ok", false).put("policy", e instanceof CloudClient.PolicyException).put("err", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()); } catch (Exception ignored) {}
+                }
+                js("window.__cloudResult && window.__cloudResult(" + JSONObject.quote(reqId) + "," + out + ")");
+            }).start();
         }
 
         @JavascriptInterface public void stopSpeak() { ui.post(() -> { if (tts != null) tts.stop(); }); }
@@ -556,7 +765,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void aiChat(final String reqId, final String q, final String ctx) {
             new Thread(() -> {
                 JSONObject r = new JSONObject();
-                try { r.put("ok", true).put("answer", Files.aiChat(MainActivity.this, q, ctx)); }
+                try {
+                    if (SecureZone.on(MainActivity.this)) throw new java.io.IOException("Hassas bölge modu açık; yapay zekâ kapalı");
+                    if (CloudPolicy.mentionsGizli(q) || CloudPolicy.mentionsGizli(ctx)) throw new java.io.IOException("Gizli Hat ile ilgili içerik buluta gönderilmez");
+                    r.put("ok", true).put("answer", Files.aiChat(MainActivity.this, q, ctx)); }
                 catch (Throwable e) { try { r.put("ok", false).put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) {} }
                 js("window.__turanChat && window.__turanChat(" + JSONObject.quote(reqId) + "," + r + ")");
             }).start();
@@ -628,6 +840,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void takePhoto(final String target) {
             ui.post(() -> {
+                if (SecureZone.on(MainActivity.this)) { Toast.makeText(MainActivity.this, "Hassas bölge modunda kamera kapalı komutanım.", Toast.LENGTH_LONG).show(); return; }
                 try {
                     pickTarget = target == null ? "new" : target;
                     File d = new File(getCacheDir(), "camera"); d.mkdirs();
@@ -708,20 +921,20 @@ public class MainActivity extends Activity {
             try {
                 return new JSONObject().put("url", Store.prefs(MainActivity.this).getString("ai_url", ""))
                         .put("model", Store.prefs(MainActivity.this).getString("ai_model", ""))
-                        .put("hasKey", !Store.prefs(MainActivity.this).getString("ai_key", "").isEmpty()).toString();
+                        .put("hasKey", AiSecrets.has(MainActivity.this)).toString();
             } catch (Exception e) { return "{}"; }
         }
 
         @JavascriptInterface public void setAiConfig(String url, String model, String key, boolean clearKey) {
             android.content.SharedPreferences.Editor e = Store.prefs(MainActivity.this).edit().putString("ai_url", url == null ? "" : url.trim()).putString("ai_model", model == null ? "" : model.trim());
-            if (clearKey) e.remove("ai_key"); else if (key != null && !key.trim().isEmpty()) e.putString("ai_key", key.trim());
             e.apply();
+            if (clearKey) AiSecrets.clear(MainActivity.this); else if (key != null && !key.trim().isEmpty()) AiSecrets.set(MainActivity.this, key.trim());
         }
 
         @JavascriptInterface public void ai(final String reqId, final String text, final String attId, final String mime) {
             new Thread(() -> {
                 JSONObject r;
-                try { r = Files.ai(MainActivity.this, text, attId, mime); r.put("ok", true); }
+                try { if (SecureZone.on(MainActivity.this)) throw new java.io.IOException("Hassas bölge modu açık; yapay zekâ kapalı"); r = Files.ai(MainActivity.this, text, attId, mime); r.put("ok", true); }
                 catch (Throwable e) { r = new JSONObject(); try { r.put("ok", false).put("error", String.valueOf(e.getMessage())); } catch (Exception ignored) {} }
                 js("window.__turanAI && window.__turanAI(" + JSONObject.quote(reqId) + "," + r + ")");
             }).start();
@@ -903,7 +1116,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void openAppDetails() { ui.post(MainActivity.this::openAppSettings); }
 
-        // ----- X (Twitter) -----
+        // ----- Gizli Hat -----
         @JavascriptInterface public void openGizli() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GizliActivity.class)));
         }
@@ -912,20 +1125,6 @@ public class MainActivity extends Activity {
                 boolean ex = GizliStore.exists(MainActivity.this);
                 return new org.json.JSONObject().put("exists", ex).put("online", GizliService.isRunning()).toString();
             } catch (Exception e) { return "{}"; }
-        }
-        @JavascriptInterface public void openX(final boolean auto) {
-            ui.post(() -> startActivity(new Intent(MainActivity.this, XActivity.class).putExtra("auto", auto)));
-        }
-        @JavascriptInterface public String xInfo() {
-            try {
-                return new JSONObject().put("loggedIn", XActivity.loggedIn()).put("screens", XActivity.screens(MainActivity.this))
-                        .put("last", new JSONObject(Store.prefs(MainActivity.this).getString("xLast", "{}"))).toString();
-            } catch (Exception e) { return "{}"; }
-        }
-        @JavascriptInterface public void setXScreens(int n) { Store.prefs(MainActivity.this).edit().putInt("xScreens", Math.max(3, Math.min(60, n))).apply(); }
-        @JavascriptInterface public void xLogout() {
-            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
-            ui.post(() -> { cm.removeAllCookies(null); cm.flush(); });
         }
     }
 

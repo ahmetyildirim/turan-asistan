@@ -17,6 +17,8 @@ if [ "${1:-}" = "--publish" ]; then
   [ -f "$OUT/turan-asistan-$V.apk" ] && [ -f "$OUT/turan-asistan-$V-arm64.apk" ] || { echo "APK'lar yok: $OUT/turan-asistan-$V*.apk"; exit 1; }
   tools/sync-web.sh
   # Güvenlik: izlenen dosyalarda imza/anahtar olmamalı
+  # Kutu yenilenince 'build' adlı klasörler silinebilir; izlenen simge silinmiş olarak commit edilmesin.
+  [ -f desktop/build/icon.png ] || git checkout -- desktop/build/icon.png
   git add -A
   if git diff --cached --name-only | grep -Ei '\.(keystore|jks|p12|apk|aab)$|keystore\.properties$|\.env'; then echo "HATA: gizli/ikili dosya commit edilmek üzere!"; exit 1; fi
   if [ -f keystore.properties ]; then

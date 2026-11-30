@@ -49,7 +49,13 @@
     });
     if (changed) save();
   }
+  // v1.5.1: tekrarlayan görevler — kapatılan ya da dönemi gelen görevin sıradaki örneği
+  function rollRec() {
+    if (!window.TuranTasks) return [];
+    return TuranTasks.roll(state.items, Sched.ymd(Sched.istParts()), uid, new Date().toISOString());
+  }
   function save() {
+    rollRec();
     if (typeof pending !== 'undefined') state.pending = pending.slice();
     var json = JSON.stringify(state);
     if (N) { try { N.setState(json); } catch (e) { alert('Kayıt yapılamadı: ' + e.message); } }
@@ -104,6 +110,7 @@
     if (filt === 'due') return !!it.due;
     if (filt === 'rem') return !!it.remindAt && !it.remindFired;
     if (filt === 'att') return (it.att || []).length > 0;
+    if (filt === 'rec') return !!it.rec;
     return true;
   }
   $('filters').onclick = function (e) {
@@ -120,7 +127,9 @@
     var h = '';
     if (i.prio === 'acil') h += '<span class="tag acil">ACİL</span>';
     var d = Sched.dueInfo(i);
-    if (d) h += '<span class="tag ' + (d.over ? 'over' : d.today ? 'today' : 'due') + '">📅 ' + (d.over ? 'Süresi geçti: ' : d.today ? 'Bugün: ' : 'Son: ') + esc(d.text) + '</span>';
+    var rk = d && window.TuranTasks ? TuranTasks.rank(i, Sched.ymd(Sched.istParts())) : 9;
+    if (d) h += '<span class="tag ' + (d.over ? 'over' : d.today ? 'today' : rk === 2 ? 'soon' : 'due') + '">📅 ' + (d.over ? 'Süresi geçti: ' : d.today ? 'Bugün: ' : rk === 2 ? 'Yaklaşıyor: ' : 'Son: ') + esc(d.text) + '</span>';
+    if (i.rec && window.TuranTasks && TuranTasks.RECS[i.rec]) h += '<span class="tag rec">🔁 ' + TuranTasks.RECS[i.rec] + '</span>';
     if (i.remindAt && !i.remindFired && i.status === 'open') h += '<span class="tag rem">⏰ ' + esc(fmtDT(i.remindAt)) + '</span>';
     return h ? '<div class="badges">' + h + '</div>' : '';
   }
@@ -130,7 +139,7 @@
     var urg = allOpen.filter(function (i) { return i.prio === 'acil'; }).length;
     var q = $('q').value.trim(), qa = $('qa').value.trim();
     var open = allOpen.filter(function (i) { return matches(i, q) && passFilter(i); })
-      .sort(function (a, b) { return ((b.prio === 'acil') - (a.prio === 'acil')) || (a.created < b.created ? -1 : 1); });
+      .sort(window.TuranTasks ? TuranTasks.compare(Sched.ymd(Sched.istParts())) : function (a, b) { return ((b.prio === 'acil') - (a.prio === 'acil')) || (a.created < b.created ? -1 : 1); });
     var allArch = state.items.filter(function (i) { return i.status !== 'open'; });
     var arch = allArch.filter(function (i) { return matches(i, qa); }).sort(function (a, b) { return (b.closed || '') < (a.closed || '') ? -1 : 1; });
     $('openCount').textContent = allOpen.length;
@@ -140,7 +149,7 @@
     $('openNoMatch').classList.toggle('hidden', !allOpen.length || open.length > 0);
     $('archEmpty').classList.toggle('hidden', arch.length > 0);
     $('openList').innerHTML = open.map(function (i) {
-      return '<li class="item' + (i.prio === 'acil' ? ' acil' : '') + '" data-id="' + i.id + '"><div class="t">' + esc(i.text) + '</div>' + badges(i) +
+      return '<li class="item' + (i.prio === 'acil' ? ' acil' : '') + '" data-id="' + i.id + '"><div class="t">' + esc(i.text) + '</div>' + (i.detail ? '<div class="d det">' + esc(i.detail) + '</div>' : '') + badges(i) +
         '<div class="d">' + Sched.fmtDate(i.created) + ' tarihinde eklendi</div>' + chipsHTML(i.att, i.id) +
         '<div class="b"><button class="ok" data-act="done">✔ Tamamlandı</button>' +
         '<button data-act="dropped">Takibe gerek yok</button>' +
@@ -222,6 +231,7 @@
   function startEdit(it) {
     editing = it.id; $('editInput').value = it.text;
     $('editPrio').value = it.prio || ''; $('editDue').value = it.due || '';
+    $('editRec').value = it.rec || ''; $('editDetail').value = it.detail || '';
     $('editRem').value = it.remindAt && !it.remindFired ? istLocal(it.remindAt) : '';
     $('editModal').classList.remove('hidden'); $('editInput').focus();
   }
@@ -239,6 +249,10 @@
     var r = fromIstLocal($('editRem').value);
     if (it && v) {
       it.text = v; it.prio = $('editPrio').value; it.due = $('editDue').value || '';
+      it.detail = $('editDetail').value.trim();
+      var rec = $('editRec').value;
+      if (rec) { if (!it.due) it.due = Sched.ymd(Sched.istParts()); it.rec = rec; it.recDay = +it.due.slice(8, 10); it.recSpawned = false; }
+      else { delete it.rec; delete it.recDay; }
       var prev = it.remindAt && !it.remindFired ? istLocal(it.remindAt) : '';
       if ($('editRem').value !== prev) { it.remindAt = r; it.remindFired = false; }
       save(); render();
@@ -299,7 +313,7 @@
     var g = Sched.arzGroups(state.items);
     if (!g.length) return '<p>Emir eri Turan, tekmil veriyorum. Komutanım, takipte açık iş bulunmuyor. Arz ederim.</p>';
     return '<p>' + Sched.ARZ_HEAD + '</p>' + g.map(function (x) {
-      return '<p><b>' + x.date + ' tarihli:</b></p><ul>' + x.items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+      return '<p><b>' + (x.soon ? x.date + ':' : x.date + ' tarihli:') + '</b></p><ul>' + x.items.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
     }).join('') + '<p>' + Sched.ARZ_TAIL + '</p>';
   }
   function openArz(auto) {
@@ -334,6 +348,7 @@
   // Saati gelmiş ve bugün gösterilmemiş slotları gösterir (açıkken + açılışta telafi)
   function checkDue(isOpening) {
     refresh();
+    if (rollRec().length) { save(); render(); }
     var now = Date.now(), p = Sched.istParts(new Date(now)), changed = false;
     Sched.slotsForDay(state.settings.schedule, p).forEach(function (s) {
       if (now < s.at || state.lastShown[s.type] === s.day) return;
@@ -715,11 +730,12 @@
     var c = aiCfg();
     $('aiUrl').value = c.url || ''; $('aiModel').value = c.model || ''; $('aiKey').value = '';
     $('aiKey').placeholder = c.hasKey ? '•••••• (kayıtlı)' : 'sk-…';
-    $('aiStatus').textContent = c.hasKey ? 'Anahtar kayıtlı: analizlerde yapay zekâ kullanılacak.' : 'Anahtar yok: analiz tamamen telefonda yapılır.';
+    $('aiStatus').textContent = c.hasKey ? 'Anahtar kayıtlı (şifreli): analizlerde yapay zekâ kullanılacak.' : 'Anahtar yok: analiz tamamen telefonda yapılır.';
+    fillCloud();
   }
   if (N) {
     $('btnAiSave').onclick = function () { N.setAiConfig($('aiUrl').value, $('aiModel').value, $('aiKey').value, false); fillAi(); toast('Emredersiniz komutanım, kaydedildi.'); };
-    $('btnAiClear').onclick = function () { N.setAiConfig($('aiUrl').value, $('aiModel').value, '', true); fillAi(); toast('Anahtar silindi.'); };
+    $('btnAiClear').onclick = function () { N.setAiConfig($('aiUrl').value, $('aiModel').value, '', true); if (N.setCloud) N.setCloud(false); fillAi(); toast('Anahtar silindi.'); };
   }
 
   // ---------- Ayarlar ----------
@@ -728,6 +744,7 @@
     var s = state.settings.schedule;
     KEYS.forEach(function (k) { $(k + '_arz').value = s[k].arz || ''; $(k + '_not').value = s[k].not || ''; $(k + '_on').checked = !!s[k].on; });
     $('autoSpeak').checked = !!state.settings.autoSpeak;
+    if ($('contListen')) $('contListen').checked = !!state.settings.contListen;
   }
   $('btnSaveSched').onclick = function () {
     refresh();
@@ -735,11 +752,12 @@
     save(); render(); renderGLinks(); toast('Emredersiniz komutanım, program kaydedildi.');
   };
   $('autoSpeak').onchange = function () { refresh(); state.settings.autoSpeak = this.checked; save(); };
+  if ($('contListen')) $('contListen').onchange = function () { refresh(); state.settings.contListen = this.checked; save(); };
   if (N) $('voiceStatus').textContent = 'Sesle not alma ve sesli okuma telefonun Türkçe ses hizmetlerini kullanır.'; else $('voiceStatus').textContent = 'Sesle not alma: ' + (SR ? 'destekleniyor' : 'bu tarayıcıda yok') + ' · Sesli okuma: ' + (window.speechSynthesis ? 'destekleniyor' : 'yok');
 
   if (D) $('voiceStatus').textContent = 'Sesle not alma (konuşma tanıma) Linux sürümünde desteklenmiyor; komutları yazarak verebilirsiniz. Sesli okuma: ' + (window.speechSynthesis ? 'sistemde Türkçe ses varsa çalışır' : 'yok');
   if (D) (function () {
-    var na = /^(Hızlı erişim|Güncelleme|Arşiv tarama|Arama ve mesaj komutları|WhatsApp otomatik gönderme|Gizli Hat \(Tor\)|X \(Twitter\) zaman tüneli|Kurulum)$/;
+    var na = /^(Hızlı erişim|Güncelleme|Arşiv tarama|Arama ve mesaj komutları|WhatsApp otomatik gönderme|Gizli Hat \(Tor\)|Kurulum)$/;
     Array.prototype.forEach.call(document.querySelectorAll('#view-help h2'), function (h) {
       var c = h.nextElementSibling;
       if (!na.test(h.textContent.trim()) || !c) return;
@@ -830,32 +848,72 @@
     return t.replace(/\b(bana|lütfen)\b/gi, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  // ---------- Sesli komut ----------
-  var voiceAuto = false;
+  // ---------- Sesli komut (v1.5.1: uygulama içi, çevrimdışı tercihli tanıma + eller serbest kip) ----------
+  var voiceAuto = false, listening = false, contMode = false, missCount = 0, wantRelisten = false;
+  function nativeVoice() { return !!(N && N.voiceStart); }
   function openVoice(listen) {
     $('voiceInput').value = ''; $('voiceReply').classList.add('hidden');
     $('voiceModal').classList.remove('hidden');
+    contMode = !!state.settings.contListen; missCount = 0;
+    setVoiceBadge();
     if (listen) startListen(); else setTimeout(function () { $('voiceInput').focus(); }, 50);
   }
+  function setVoiceBadge(st) {
+    var b = $('voiceMode'); if (!b) return;
+    var txt = listening ? (st === 'speech' ? '🎙 Dinliyorum…' : '🎙 Emredin komutanım') : (contMode ? '🔁 Eller serbest kip açık' : '');
+    b.textContent = txt; b.classList.toggle('hidden', !txt);
+    $('voiceMic').classList.toggle('rec', listening);
+  }
   function startListen() {
-    if (N) { voiceAuto = true; try { N.listenCommand(); } catch (e) { $('voiceInput').focus(); } return; }
+    voiceAuto = true;
+    if (nativeVoice()) { listening = true; setVoiceBadge(); try { N.voiceStart(); } catch (e) { listening = false; setVoiceBadge(); $('voiceInput').focus(); } return; }
+    if (N) { try { N.listenCommand(); } catch (e) { $('voiceInput').focus(); } return; }
     if (!SR) { $('voiceInput').focus(); return; }
     var r = new SR(); r.lang = 'tr-TR'; r.interimResults = false; r.maxAlternatives = 1;
-    r.onresult = function (ev) { var t = ev.results[0][0].transcript; $('voiceInput').value = t; runCommand(t); };
+    r.onresult = function (ev) { var t = ev.results[0][0].transcript; $('voiceInput').value = t; runCommand(t, true); };
     r.onerror = function () { $('voiceInput').focus(); };
-    r.onend = function () { $('voiceMic').classList.remove('rec'); };
-    $('voiceMic').classList.add('rec'); r.start();
+    r.onend = function () { listening = false; setVoiceBadge(); };
+    listening = true; setVoiceBadge(); r.start();
   }
+  function stopListen() { listening = false; contMode = false; wantRelisten = false; if (nativeVoice()) try { N.voiceStop(); } catch (e) {} setVoiceBadge(); }
+  function voiceOpen() { return !$('voiceModal').classList.contains('hidden'); }
+  // Yanıt sesli okunduktan sonra (TTS bitti) eller serbest kipte yeniden dinle
+  function maybeRelisten() {
+    if (!voiceOpen() || !nativeVoice()) { wantRelisten = false; return; }
+    if (wantRelisten || contMode) { wantRelisten = false; setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 350); }
+  }
+  window.__turanSpoke = function () { maybeRelisten(); };
+  window.__turanVoicePaused = function () { listening = false; setVoiceBadge(); };
+  window.__turanVoiceState = function (st) { if (listening) setVoiceBadge(st); };
+  window.__turanPartial = function (t) { if (voiceOpen()) $('voiceInput').value = t; };
+  window.__turanVoice = function (t, err, mode) {
+    listening = false; setVoiceBadge();
+    if (err === 'nosr') { try { N.listenCommand(); } catch (e) { reply('Komutanım, bu telefonda ses tanıma bulunamadı; komutu yazabilirsiniz.', true); } return; }
+    if (err === 'secure') { contMode = false; reply('Komutanım, hassas bölge modunda yalnız cihaz üstü (çevrimdışı) ses tanıma kullanılır; bu telefonda yok ya da Türkçe desteklemiyor. Komutu yazabilirsiniz. Arz ederim.', true); $('voiceInput').focus(); return; }
+    if (err === 'perm') { contMode = false; reply('Komutanım, mikrofon izni verilmedi; komutu yazabilirsiniz. Arz ederim.', true); $('voiceInput').focus(); return; }
+    if (err) {
+      // Sessizlik: eller serbest kipte birkaç kez yeniden dene, sonra dur
+      if (contMode && voiceOpen() && ++missCount < 4) { setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 300); return; }
+      if (err === 'net') reply('Komutanım, telefonda çevrimdışı Türkçe ses paketi yok gibi görünüyor; internet yokken tanıma için Ayarlar › Google › Ses › Çevrimdışı konuşma tanıma bölümünden Türkçe paketi indirebilirsiniz. Arz ederim.', true);
+      contMode = false; setVoiceBadge(); $('voiceInput').focus(); return;
+    }
+    missCount = 0;
+    $('voiceModal').classList.remove('hidden');
+    $('voiceInput').value = t;
+    // Eller serbest kipte ilk komuttan sonra "Turan" uyandırma sözcüğü beklenir (ortam konuşmalarını not almamak için)
+    if (contMode && !pendingQ && lastCmdAt && !/^\s*(emir eri\s+)?turan\b/i.test(t)) { setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 300); return; }
+    runCommand(t, true);
+  };
   window.__turanCommand = function (t, err) {
     if (err === 'nomic') { reply('Komutanım, bu telefonda ses tanıma bulunamadı; komutu yazabilirsiniz.', true); $('voiceInput').focus(); return; }
     if (!t) { $('voiceInput').focus(); return; }
     $('voiceModal').classList.remove('hidden');
-    $('voiceInput').value = t; runCommand(t);
+    $('voiceInput').value = t; runCommand(t, true);
   };
   $('btnVoice').onclick = function () { openVoice(true); };
-  $('voiceMic').onclick = startListen;
-  $('voiceClose').onclick = function () { $('voiceModal').classList.add('hidden'); };
-  $('voiceForm').onsubmit = function (e) { e.preventDefault(); runCommand($('voiceInput').value); };
+  $('voiceMic').onclick = function () { if (listening) stopListen(); else startListen(); };
+  $('voiceClose').onclick = function () { stopListen(); pendingQ = null; $('voiceModal').classList.add('hidden'); if (N) try { N.stopSpeak(); } catch (e) {} };
+  $('voiceForm').onsubmit = function (e) { e.preventDefault(); runCommand($('voiceInput').value, false); };
   function reply(msg, silent) {
     $('voiceReply').textContent = msg; $('voiceReply').classList.remove('hidden');
     if (!silent) say(msg);
@@ -909,41 +967,240 @@
     return { type: 'add', text: t, acil: acil };
   }
   window.__turanParse = parseCommand; // test için
-  function runCommand(raw) {
+  // ---------- v1.5.1 komut katmanı: çevrimdışı niyet çözümleyici (intent.js) + isteğe bağlı bulut ----------
+  var TI = window.TuranIntent, pendingQ = null, lastCmdAt = 0, cloudSeq = 0, cloudWait = {};
+  function vreply(msg, fromVoice, expectAnswer) {
+    reply(msg);
+    if (fromVoice && (expectAnswer || contMode)) { wantRelisten = !!expectAnswer; if (!N) maybeRelisten(); }
+  }
+  function openItems() { refresh(); return state.items.filter(function (i) { return i.status === 'open'; }); }
+  function dueText(d) { try { return new Intl.DateTimeFormat('tr-TR', { timeZone: Sched.TZ, day: 'numeric', month: 'long', weekday: 'long' }).format(new Date(d + 'T12:00:00+03:00')); } catch (e) { return d; } }
+  function doClose(it, fromVoice) {
+    refresh(); var cur = find(it.id); if (!cur || cur.status !== 'open') { vreply(TI.SAY.notFound(it.text), fromVoice); return; }
+    var before = clone(cur); cur.status = 'done'; cur.closed = new Date().toISOString(); save(); render();
+    vreply(TI.SAY.closed(cur), fromVoice);
+    toast('Kapatıldı: ' + cur.text, function () { revert(before); });
+  }
+  function closeFlow(q, fromVoice) {
+    if (!q) { pendingQ = { type: 'close_ask', at: Date.now() }; vreply('Emredin komutanım, hangi görevi kapatayım?', fromVoice, true); return; }
+    var d = TI.decideMatch(TI.matchTasks(q, openItems()));
+    if (d.none) { vreply(TI.SAY.notFound(q), fromVoice); return; }
+    if (d.item && d.score >= 0.75) { doClose(d.item, fromVoice); return; }
+    if (d.item) { pendingQ = { type: 'close_confirm', item: d.item, at: Date.now() }; vreply(TI.SAY.confirm(d.item), fromVoice, true); return; }
+    pendingQ = { type: 'close_pick', options: d.options, at: Date.now() }; vreply(TI.SAY.ask(d.options), fromVoice, true);
+  }
+  function addTask(sl, fromVoice) {
+    var extra = {}; if (sl.acil) extra.prio = 'acil'; if (sl.due) extra.due = sl.due; if (sl.detail) extra.detail = sl.detail;
+    if (sl.rec) { extra.rec = sl.rec; if (!extra.due) extra.due = Sched.ymd(Sched.istParts()); extra.recDay = +extra.due.slice(8, 10); }
+    var it = addItem(sl.text, extra);
+    vreply(TI.SAY.added({ text: it.text, due: sl.due, dueText: sl.due ? dueText(sl.due) : '' }), fromVoice);
+    toast('Görev kaydedildi.', undoAdd(it));
+    return it;
+  }
+  function addNote(text, acil, fromVoice) {
+    var it = addItem(text, acil ? { prio: 'acil' } : null);
+    vreply(TI.SAY.noted(it), fromVoice); toast('Emredersiniz komutanım.', undoAdd(it));
+  }
+  function addRemind(text, at, acil, fromVoice) {
+    var it = addItem(text, { remindAt: new Date(at).toISOString(), remindFired: false, prio: acil ? 'acil' : '' });
+    vreply('Emredersiniz komutanım. “' + it.text + '” için ' + fmtDT(it.remindAt) + ' saatinde hatırlatacağım. Arz ederim.', fromVoice);
+    toast('Hatırlatma kuruldu.', undoAdd(it));
+  }
+  var SET_NAME = { autoSpeak: 'Sesli okuma', contListen: 'Eller serbest dinleme', cloud: 'Bulut katmanı' };
+  var DAY_NAME = { wd: 'hafta içi', sa: 'cumartesi', su: 'pazar' };
+  function applySetting(st, fromVoice) {
+    refresh();
+    if (st.key === 'autoSpeak' || st.key === 'contListen') {
+      state.settings[st.key] = !!st.value; save(); fillSched();
+      if (st.key === 'contListen') { contMode = !!st.value; setVoiceBadge(); }
+      vreply(TI.SAY.setting(SET_NAME[st.key] + (st.value ? ' açıldı' : ' kapatıldı')), fromVoice); return;
+    }
+    if (st.key === 'secureZone') {
+      if (!N || !N.setSecureZone) { vreply('Komutanım, hassas bölge modu yalnızca Android uygulamasında var. Arz ederim.', fromVoice); return; }
+      N.setSecureZone(!!st.value); renderSZ();
+      vreply(TI.SAY.setting('Hassas bölge modu ' + (st.value ? 'açıldı; bulut, kamera ve ağ ses tanıma kapalı, yalnız çevrimdışı komutlar çalışıyor' : 'kapatıldı')), fromVoice); return;
+    }
+    if (st.key === 'cloud') {
+      if (!N || !N.setCloud) { vreply('Komutanım, bulut katmanı yalnızca Android uygulamasında var. Arz ederim.', fromVoice); return; }
+      var ci = cloudInfo();
+      if (st.value && !ci.hasKey) { vreply('Komutanım, önce Ayarlar’da API anahtarı girmeniz gerekiyor. Arz ederim.', fromVoice); return; }
+      N.setCloud(!!st.value); fillCloud();
+      vreply(TI.SAY.setting('Bulut katmanı ' + (st.value ? 'açıldı; karmaşık istekler ' + (ci.host || 'servise') + ' adresine gidecek, Gizli Hat verisi asla gitmez' : 'kapatıldı; her şey telefonda işlenecek')), fromVoice); return;
+    }
+    if (st.key === 'theme') {
+      state.settings.theme = st.value; save(); applyTheme();
+      vreply(TI.SAY.setting('Tema ' + ({ dark: 'koyu', light: 'açık', auto: 'otomatik' })[st.value] + ' yapıldı'), fromVoice); return;
+    }
+    if (st.key === 'schedule') {
+      var d = state.settings.schedule[st.day] || (state.settings.schedule[st.day] = { arz: '', not: '', on: true });
+      d[st.slot] = st.value; d.on = true; save(); fillSched(); render(); renderGLinks();
+      vreply(TI.SAY.setting(cap(DAY_NAME[st.day]) + ' ' + (st.slot === 'arz' ? 'arz' : 'not hatırlatma') + ' saati ' + st.value + ' olarak ayarlandı'), fromVoice); return;
+    }
+    vreply('Komutanım, bu ayarı tanımadım. Arz ederim.', fromVoice);
+  }
+  function listFlow(which, fromVoice) {
+    if (which === 'open') { closeVoice(); openArz(false); speak(); return; }
+    refresh();
+    var p = Sched.istParts(new Date()), today = TI.ymd(Date.now()), tom = TI.ymd(Date.now() + 86400000), its;
+    if (which === 'closed') its = state.items.filter(function (i) { return i.status === 'done'; }).sort(function (a, b) { return (b.closed || '').localeCompare(a.closed || ''); }).slice(0, 8);
+    else its = openItems().filter(function (i) {
+      var rd = i.remindAt ? TI.ymd(Date.parse(i.remindAt)) : '';
+      return which === 'urgent' ? i.prio === 'acil' : which === 'today' ? (i.due === today || rd === today || i.prio === 'acil') : (i.due === tom || rd === tom);
+    });
+    var title = { urgent: 'acil', today: 'bugünkü', tomorrow: 'yarınki', closed: 'son kapatılan' }[which];
+    if (!its.length) { vreply('Komutanım, ' + title + ' görev yok. Arz ederim.', fromVoice); return; }
+    vreply('Komutanım, ' + its.length + ' ' + title + ' görev var: ' + its.map(function (i, k) { return (k + 1) + ') ' + i.text; }).join('; ') + '. Arz ederim.', fromVoice);
+    void p;
+  }
+  var HELP = 'Komutanım, şunları çevrimdışı yapabilirim: “şu görevi kaydet”, “yarın toner sayımı görevi ekle”, “toner sayımını tamamladık kapat”, “not al: …”, ' +
+    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “hassas bölge modunu aç”, “gizli hattı aç”. Arz ederim.';
+  function handlePending(raw, fromVoice) {
+    var q = pendingQ; if (!q) return false;
+    if (Date.now() - q.at > 90000) { pendingQ = null; return false; }
+    // Bekleyen soruya cevap yerine açık bir yeni komut geldiyse soruyu bırak, komutu işle
+    var np = TI.parse(raw, {});
+    var NEWCMD = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1 };
+    if (NEWCMD[np.intent] || (q.type !== 'ask_task' && (np.intent === 'task_add' || np.intent === 'note'))) { pendingQ = null; return false; }
+    if (q.type === 'ask_task') {
+      pendingQ = null;
+      var t = TI.clean(raw); if (!t) return true;
+      if (/^(vazgeç|iptal|boş ver)$/i.test(t)) { vreply('Emredersiniz komutanım, vazgeçildi.', fromVoice); return true; }
+      if (q.kind === 'note') addNote(cap(t), false, fromVoice); else addTask(TI._taskSlots(t, false, {}), fromVoice);
+      return true;
+    }
+    var a = TI.parseAnswer(raw, q.options ? q.options.length : 1);
+    if (a.no) { pendingQ = null; vreply('Emredersiniz komutanım, kapatılmadı.', fromVoice); return true; }
+    if (q.type === 'close_ask') { pendingQ = null; closeFlow(TI.clean(raw), fromVoice); return true; }
+    if (q.type === 'close_confirm') { if (a.yes) { pendingQ = null; doClose(q.item, fromVoice); return true; } pendingQ = null; return false; }
+    if (q.type === 'close_pick') {
+      if (a.index != null && q.options[a.index]) { pendingQ = null; doClose(q.options[a.index], fromVoice); return true; }
+      if (a.text) { var d = TI.decideMatch(TI.matchTasks(a.text, q.options)); if (d.item) { pendingQ = null; doClose(d.item, fromVoice); return true; } }
+      vreply('Komutanım, birinci, ikinci ya da üçüncü diyebilirsiniz; vazgeçmek için “vazgeç” deyin.', fromVoice, true); return true;
+    }
+    pendingQ = null; return false;
+  }
+  function runCommand(raw, fromVoice) {
     var r0 = String(raw || '').trim();
-    // v1.5: "Gizli hattı aç" → Gizli Hat ekranı (mesaj içeriği sesle alınmaz; yazışma yalnız o ekranda)
-    if (N && N.openGizli && /^gizli\s*hat(t[ıi]|a)?(\s+(a[çc]|g[öo]ster|ba[şs]lat))?\.?$/i.test(r0)) { closeVoice(); N.openGizli(); return; }
-    if (window.TuranComm && !/^(acil\s+)?(not al|not et|not|ekle|kaydet|takibe al)\b/i.test(r0) && !/hat[ıi]rlat/i.test(r0)) {
+    if (!r0) { $('voiceInput').focus(); return; }
+    lastCmdAt = Date.now();
+    if (/^\s*(turan\s*,?\s*)?(dur|dinlemeyi (bırak|kapat)|tamam turan|yeter|sus)\s*\.?$/i.test(r0)) { stopListen(); if (N) try { N.stopSpeak(); } catch (e) {} reply('Emredersiniz komutanım.', true); return; }
+    if (pendingQ && handlePending(r0, fromVoice)) return;
+    var forceCloud = /^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i.test(r0);
+    var p = TI.parse(r0, {});
+    // Gizli Hat: yalnızca yerel, bulut/çözümleme yok
+    if (p.intent === 'gizli_open') {
+      if (N && N.openGizli) { reply(TI.SAY.gizli); stopListen(); closeVoice(); N.openGizli(); }
+      else reply('Komutanım, Gizli Hat yalnızca Android uygulamasında. Arz ederim.');
+      return;
+    }
+    if (forceCloud) { askCloud(r0.replace(/^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i, ''), fromVoice, p, true); return; }
+    // İletişim komutları (ara / mesaj / arşive sor) — çevrimdışı çözümleyici tanımadığında
+    if (window.TuranComm && (p.intent === 'unknown' || p.intent === 'research') && !/hat[ıi]rlat/i.test(r0)) {
       var cc = window.TuranComm.parse(r0);
-      if (cc) { runComm(cc, r0); return; }
+      if (cc) { stopListen(); runComm(cc, r0); return; }
     }
-    runBasic(raw);
+    var sl = p.slots;
+    switch (p.intent) {
+      case 'none': $('voiceInput').focus(); return;
+      case 'help': vreply(HELP, fromVoice); return;
+      case 'setting': applySetting(sl, fromVoice); return;
+      case 'weekly': stopListen(); closeVoice(); openWeekly(true); return;
+      case 'list': if (sl.which === 'open') stopListen(); listFlow(sl.which, fromVoice); return;
+      case 'research': stopListen(); closeVoice(); show('research'); $('resInput').value = sl.q; doResearch(sl.q, true); return;
+      case 'remind_notime': vreply('Komutanım, ne zaman hatırlatayım? Örneğin “yarın saat 10’da ' + (sl.text || 'konuyu') + ' hatırlat”. Arz ederim.', fromVoice); $('voiceInput').value = ''; $('voiceInput').focus(); return;
+      case 'remind': addRemind(sl.text, sl.at, sl.acil, fromVoice); return;
+      case 'task_close': closeFlow(sl.q, fromVoice); return;
+      case 'note': addNote(sl.text, sl.acil, fromVoice); return;
+      case 'ask_task': pendingQ = { type: 'ask_task', kind: sl.kind, at: Date.now() }; vreply(TI.SAY.askTask(sl.kind), fromVoice, true); $('voiceInput').value = ''; return;
+      case 'task_add': addTask(sl, fromVoice); return;
+      case 'report':
+        if (!N || !N.tekmil) { vreply('Komutanım, PDF tekmil raporu yalnızca Android uygulamasında var. Arz ederim.', fromVoice); return; }
+        stopListen(); N.tekmil(sl.range, 'share'); vreply('Emredersiniz komutanım, ' + (sl.range === 'week' ? 'haftalık' : 'günlük') + ' tekmil raporu hazırlanıyor. Arz ederim.', fromVoice); return;
+    }
+    // Tanınmayan / serbest istek: bulut açıksa ona sor, değilse (v1.4 davranışı) not al
+    if (cloudReady()) { askCloud(r0, fromVoice, p); return; }
+    addNote(sl.text, sl.acil, fromVoice);
   }
-  function runBasic(raw) {
-    var c = parseCommand(raw), it;
-    if (c.type === 'none') { $('voiceInput').focus(); return; }
-    if (c.type === 'arz') { $('voiceModal').classList.add('hidden'); openArz(false); speak(); return; }
-    if (c.type === 'weekly') { $('voiceModal').classList.add('hidden'); openWeekly(true); return; }
-    if (c.type === 'research') { $('voiceModal').classList.add('hidden'); show('research'); $('resInput').value = c.q; doResearch(c.q, true); return; }
-    if (c.type === 'close') {
-      refresh(); it = bestOpen(c.q);
-      if (!it) { reply('Komutanım, “' + c.q + '” ile eşleşen açık iş bulamadım. Arz ederim.'); return; }
-      var before = clone(it); it.status = 'done'; it.closed = new Date().toISOString(); save(); render();
-      reply('Emredersiniz komutanım. “' + it.text + '” tamamlandı olarak kapatıldı.');
-      toast('Kapatıldı: ' + it.text, function () { revert(before); });
+  window.__turanRun = runCommand; // test için
+
+  // ---- Bulut katmanı (isteğe bağlı; yerel köprü yalnızca izinli verileri gönderir, Gizli Hat'a erişimi yoktur) ----
+  function cloudInfo() { if (!N || !N.cloudStatus) return {}; try { return JSON.parse(N.cloudStatus()); } catch (e) { return {}; } }
+  function cloudReady() { var c = cloudInfo(); return !!(c.enabled && c.hasKey && !c.secure) && navigator.onLine !== false; }
+  function cloudCtx() {
+    refresh();
+    return {
+      tasks: openItems().slice(-60).map(function (i) { return { id: i.id, text: i.text, due: i.due || '', prio: i.prio || '' }; }),
+      settings: { autoSpeak: !!state.settings.autoSpeak, contListen: !!state.settings.contListen, theme: state.settings.theme || 'auto', schedule: state.settings.schedule },
+      now: new Date().toISOString()
+    };
+  }
+  window.__cloudResult = function (id, r) { var f = cloudWait[id]; delete cloudWait[id]; if (f) f(r); };
+  function askCloud(text, fromVoice, p, forced) {
+    var c = cloudInfo();
+    if (!(c.enabled && c.hasKey) || c.secure || navigator.onLine === false) {
+      var why = 'Komutanım, bulut katmanı ' + (!N || !N.cloudAsk ? 'bu sürümde yok' : c.secure ? 'hassas bölge modunda kapalı' : !c.hasKey ? 'için anahtar girilmemiş' : !c.enabled ? 'kapalı' : 'için internet yok');
+      // Açıkça "buluta sor" denmişse not alınmaz, yalnız neden bildirilir
+      if (forced) { vreply(why + '. Arz ederim.', fromVoice); return; }
+      reply(why + '; komut telefonda işlendi.', true);
+      if (p.intent === 'unknown') addNote(p.slots.text, p.slots.acil, fromVoice);
       return;
     }
-    if (c.type === 'remind-notime') { reply('Komutanım, ne zaman hatırlatayım? Örneğin “yarın saat 10’da ' + (c.text || 'konuyu') + ' hatırlat”. Arz ederim.'); $('voiceInput').value = ''; $('voiceInput').focus(); return; }
-    if (c.type === 'remind') {
-      it = addItem(c.text, { remindAt: new Date(c.at).toISOString(), remindFired: false, prio: c.acil ? 'acil' : '' });
-      reply('Emredersiniz komutanım. “' + it.text + '” için ' + fmtDT(it.remindAt) + ' saatinde hatırlatacağım.');
-      toast('Hatırlatma kuruldu.', undoAdd(it));
-      return;
-    }
-    it = addItem(c.text, c.acil ? { prio: 'acil' } : null);
-    reply('Emredersiniz komutanım. ' + (c.acil ? 'Acil olarak ' : '') + 'not alındı: ' + it.text);
-    toast('Emredersiniz komutanım.', undoAdd(it));
+    var id = 'q' + (++cloudSeq);
+    reply('☁️ Buluta gönderiliyor (' + (c.host || '?') + ' · ' + (c.model || '') + ')…', true);
+    var timer = setTimeout(function () { window.__cloudResult(id, { ok: false, err: 'zaman aşımı' }); }, 50000);
+    cloudWait[id] = function (r) {
+      clearTimeout(timer);
+      if (!r.ok) {
+        var why = r.policy ? 'Gizli Hat ile ilgili istekler buluta gönderilmez' : ('bulut kullanılamadı: ' + r.err);
+        reply('Komutanım, ' + why + '; komut telefonda işlendi.', true);
+        if (p.intent === 'unknown') addNote(p.slots.text, p.slots.acil, fromVoice);
+        return;
+      }
+      var said = [];
+      (r.actions || []).forEach(function (a) { var s = execCloud(a); if (s) said.push(s); });
+      var msg = '☁️ ' + [r.text].concat(said).filter(Boolean).join(' ') + ((r.rejected || []).length ? ' (' + r.rejected.length + ' izinsiz işlem reddedildi)' : '');
+      if (msg === '☁️ ') msg = '☁️ Komutanım, bulut bir işlem önermedi. Arz ederim.';
+      reply(msg, true);
+      say(msg.replace(/^☁️ /, ''));
+      if (fromVoice && contMode) wantRelisten = false;
+    };
+    N.cloudAsk(id, text, JSON.stringify(cloudCtx()));
   }
+  /** Bulutun doğrulanmış işlemlerini uygular (yerel köprü zaten izin listesiyle süzdü; burada da yalnızca bilinen işlemler). */
+  function execCloud(a) {
+    var g = a.args || {};
+    switch (a.name) {
+      case 'add_task': var it = addItem(g.text, Object.assign(g.due ? { due: g.due } : {}, g.detail ? { detail: g.detail } : {}, g.urgent ? { prio: 'acil' } : {})); toast('☁️ Görev kaydedildi.', undoAdd(it)); return '“' + it.text + '” kaydedildi.';
+      case 'add_note': var nt = addItem(g.text); toast('☁️ Not alındı.', undoAdd(nt)); return 'Not alındı.';
+      case 'set_reminder': var at = Date.parse(g.when.length <= 19 ? g.when + '+03:00' : g.when); if (isNaN(at)) return '';
+        var rm = addItem(g.text, { remindAt: new Date(at).toISOString(), remindFired: false }); toast('☁️ Hatırlatma kuruldu.', undoAdd(rm)); return fmtDT(rm.remindAt) + ' için hatırlatma kuruldu.';
+      case 'close_task':
+        var t = g.task_id ? find(g.task_id) : null;
+        if (!t && g.query) { var d = TI.decideMatch(TI.matchTasks(g.query, openItems())); t = d.item || null; }
+        if (!t || t.status !== 'open') return 'Kapatılacak görev bulunamadı.';
+        var before = clone(t); t.status = 'done'; t.closed = new Date().toISOString(); save(); render(); toast('☁️ Kapatıldı: ' + t.text, function () { revert(before); }); return '“' + t.text + '” kapatıldı.';
+      case 'change_setting': if (g.key === 'theme' || g.key === 'autoSpeak' || g.key === 'contListen' || g.key === 'schedule') { applySettingQuiet(g); return 'Ayar güncellendi.'; } return '';
+      case 'list_tasks': listFlow(g.filter || 'open', false); return '';
+      case 'research': closeVoice(); show('research'); $('resInput').value = g.query; doResearch(g.query, false); return 'Araştırma açıldı.';
+    }
+    return '';
+  }
+  function applySettingQuiet(g) {
+    refresh();
+    if (g.key === 'theme') { state.settings.theme = g.value; save(); applyTheme(); }
+    else if (g.key === 'schedule') { var d = state.settings.schedule[g.day]; if (d) { d[g.slot] = g.value; save(); fillSched(); render(); } }
+    else { state.settings[g.key] = !!g.value; save(); fillSched(); }
+  }
+  function fillCloud() {
+    if (!$('cloudCmd')) return;
+    if (!N || !N.cloudStatus) { $('cloudCard').classList.add('hidden'); return; }
+    var c = cloudInfo();
+    $('cloudCmd').checked = !!c.enabled; $('cloudCmd').disabled = !c.hasKey && !c.enabled;
+    $('cloudStatus').textContent = !c.hasKey ? 'Önce yukarıya API anahtarı girin. Anahtar telefonda Android Keystore ile şifreli saklanır.'
+      : c.enabled ? '☁️ Açık: tanınmayan/serbest istekler ' + c.host + ' (' + c.model + ') adresine gider. Gizli Hat verisi asla gönderilmez.'
+      : 'Kapalı: tüm komutlar telefonda (çevrimdışı) işlenir.';
+  }
+  if ($('cloudCmd')) $('cloudCmd').onchange = function () { if (N && N.setCloud) N.setCloud(this.checked); fillCloud(); };
 
   // ---------- Araştır ----------
   var fetchSeq = 0, fetchWait = {};
@@ -991,7 +1248,7 @@
     Promise.all([ddg, wiki]).then(function () {
       results.sort(function (a, b) { return (a.wiki === 0 ? -1 : 0) - (b.wiki === 0 ? -1 : 0); });
       lastRes = { q: q, results: results };
-      var hasKey = N && (function () { try { return aiCfg().hasKey; } catch (e) { return false; } })();
+      var hasKey = N && !secureOn() && (function () { try { return aiCfg().hasKey; } catch (e) { return false; } })();
       if (!results.length) {
         out.innerHTML = '<div class="card"><p>Komutanım, “' + esc(q) + '” için hızlı kaynaklarda özet bulamadım.' + (hasKey ? '' : ' Aşağıdaki bağlantılarla web\'de arayabilirsiniz.') + ' Arz ederim.</p></div>' + (hasKey ? '<div id="aiBox" class="card"><p class="muted">Yapay zekâ cevabı hazırlanıyor…</p></div>' : '') + webLinks;
         if (voice) say('Komutanım, hızlı kaynaklarda özet bulamadım. Arz ederim.');
@@ -1267,7 +1524,7 @@
   function permState() { try { return JSON.parse(N.permState()); } catch (e) { return {}; } }
   var permWait = {};
   window.__turanPerm = function (name, ok) { var f = permWait[name]; delete permWait[name]; if (f) f(!!ok); try { fillComm(); } catch (e) {} };
-  window.__turanPermRefresh = function () { fillComm(); fillX(); };
+  window.__turanPermRefresh = function () { fillComm(); };
   function needPerm(name) {
     return new Promise(function (res) { if (permState()[name]) return res(true); permWait[name] = res; N.requestPerm(name); });
   }
@@ -1282,12 +1539,6 @@
   function closeVoice() { $('voiceModal').classList.add('hidden'); }
   function runComm(c, raw) {
     try { document.activeElement && document.activeElement.blur(); } catch (e) {}
-    if (c.type === 'x') {
-      if (!N) { reply('Komutanım, X özeti ' + NA + '.'); return; }
-      closeVoice(); N.openX(!!c.auto);
-      say(c.auto ? 'Emredersiniz komutanım, zaman tünelini tarayıp özetliyorum.' : 'Emredersiniz komutanım.');
-      return;
-    }
     if (c.type === 'archive') {
       if (!N) { reply('Komutanım, arşiv tarama ' + NA + '.'); return; }
       var b = findBot(c.bot);
@@ -1413,31 +1664,41 @@
     };
   }
 
-  // ---------- v1.4: X zaman tüneli ----------
-  function fillX() {
-    if (!N) return;
-    var x = {}; try { x = JSON.parse(N.xInfo()); } catch (e) {}
-    $('xState').textContent = x.loggedIn ? 'giriş yapıldı ✔' : 'giriş yapılmadı';
-    $('xLogout').classList.toggle('hidden', !x.loggedIn);
-    var sel = $('xScreens'), v = String(x.screens || 15);
-    if (![].some.call(sel.options, function (o) { return o.value === v; })) { var o = document.createElement('option'); o.textContent = v; sel.appendChild(o); }
-    sel.value = v;
-    var last = x.last || {};
-    $('xLast').classList.toggle('hidden', !last.text);
-    if (last.text) { $('xLastAt').textContent = 'Son özet · ' + fmtTime(last.at); $('xLastText').textContent = last.text; }
-  }
   if (N) {
     $('gizliOpen').onclick = function () { N.openGizli(); };
-    $('xOpen').onclick = function () { N.openX(false); };
-    $('xSum').onclick = function () { N.openX(true); };
-    $('xScreens').onchange = function () { N.setXScreens(+this.value); };
-    $('xLogout').onclick = function () { if (confirm('X oturumu bu uygulamadan kapatılsın mı komutanım?')) { N.xLogout(); setTimeout(fillX, 500); } };
-    $('xSpeak').onclick = function () { say(speakable($('xLastText').textContent)); };
-    $('xNote').onclick = function () { var it = addItem('X özeti: ' + $('xLastText').textContent.replace(/\s+/g, ' ').slice(0, 500)); toast('Emredersiniz komutanım, not alındı.', undoAdd(it)); };
-    document.querySelector('.tabs button[data-view=research]').addEventListener('click', fillX);
     document.querySelector('.tabs button[data-view=settings]').addEventListener('click', fillComm);
   }
   window.__turanComm = TC; // test için
+
+  // ---------- v1.5.1 tekmil raporu, uygulama kilidi, hassas bölge modu ----------
+  function secureOn() { try { return !!(N && N.secureZone && N.secureZone()); } catch (e) { return false; } }
+  function renderSZ() {
+    var on = secureOn();
+    $('szBanner').classList.toggle('hidden', !on);
+    document.documentElement.classList.toggle('secure', on);
+    if ($('szOn')) $('szOn').checked = on;
+    fillCloud();
+  }
+  window.__turanSecureZone = function () { renderSZ(); };
+  function fillLock() {
+    if (!N || !N.lockInfo) return;
+    var l = {}; try { l = JSON.parse(N.lockInfo()); } catch (e) {}
+    $('lockOn').checked = !!l.enabled; $('lockTimeout').value = String(l.timeout == null ? 1 : l.timeout);
+    $('lockStatus').textContent = !l.deviceSecure ? 'Telefonda ekran kilidi tanımlı değil; uygulama kilidi için önce telefona PIN/desen/parmak izi tanımlayın.'
+      : l.enabled ? 'Açık: uygulama açılışta ve arka plandan dönüşte doğrulama ister.' : 'Kapalı.';
+  }
+  if (N && N.lockInfo) {
+    var setLock = function () { var err = N.setLock($('lockOn').checked, +$('lockTimeout').value); if (err) { toast(err); } fillLock(); };
+    $('lockOn').onchange = setLock; $('lockTimeout').onchange = setLock;
+    $('szOn').onchange = function () { N.setSecureZone(this.checked); renderSZ(); toast(this.checked ? '🛡 Hassas bölge modu açıldı komutanım.' : 'Hassas bölge modu kapatıldı komutanım.'); };
+    $('szOff').onclick = function () { N.setSecureZone(false); renderSZ(); toast('Hassas bölge modu kapatıldı komutanım.'); };
+    $('btnTekmil').onclick = function () { $('tekmilStatus').textContent = ''; $('tekmilModal').classList.remove('hidden'); };
+    var tkRange = function () { var r = document.querySelector('input[name=tkRange]:checked'); return r ? r.value : 'today'; };
+    $('tekmilShare').onclick = function () { $('tekmilStatus').textContent = 'Hazırlanıyor…'; N.tekmil(tkRange(), 'share'); };
+    $('tekmilSave').onclick = function () { $('tekmilStatus').textContent = 'Hazırlanıyor…'; N.tekmil(tkRange(), 'save'); };
+    $('tekmilCancel').onclick = function () { $('tekmilModal').classList.add('hidden'); };
+    window.__turanTekmil = function (ok, name) { $('tekmilStatus').textContent = ok ? '📄 ' + name + ' hazır.' : 'Rapor hazırlanamadı: ' + name; if (ok) setTimeout(function () { $('tekmilModal').classList.add('hidden'); }, 1200); };
+  } else { $('szBanner').classList.add('hidden'); }
 
   // ---------- Başlat ----------
   function route(url) {
@@ -1452,9 +1713,9 @@
     return !!v;
   }
   window.__turanRoute = function (v) { refresh(); render(); route('?view=' + v); };
-  window.__turanReload = function () { refresh(); render(); notifStatus(); checkDue(true); if (N) { fillX(); if ($('view-arsiv').classList.contains('active')) renderArsiv(); } };
+  window.__turanReload = function () { refresh(); render(); if (N) { renderSZ(); fillLock(); } notifStatus(); checkDue(true); if (N) { if ($('view-arsiv').classList.contains('active')) renderArsiv(); } };
   load(); if (N) { cleanupOrphans(); save(); } render(); fillSched(); notifStatus(); renderGLinks(); fillAi(); applyTheme(); renderHist();
-  if (N) { fillComm(); fillX(); try { N.archiveKick(); } catch (e) {} }
+  if (N) { fillComm(); fillLock(); renderSZ(); try { N.archiveKick(); } catch (e) {} }
   if (!route()) checkDue(true);
   setInterval(function () { checkDue(false); renderNext(); }, 20000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { checkDue(true); renderNext(); } });

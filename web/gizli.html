@@ -52,6 +52,7 @@
           <button id="onlineBtn" class="primary">Çevrimiçi ol</button>
         </div>
         <div id="torBar" class="bar hidden"><i></i></div>
+        <button id="battBadge" class="battBadge hidden" data-act="battery">🔋 Pil optimizasyonu açık — arka planda bağlantı kopabilir. Muaf tut</button>
       </div>
       <div class="card">
         <div class="row between"><div class="b">Kimliğim</div><span class="muted small">numara/e-posta yok</span></div>
@@ -94,7 +95,7 @@
       <div class="card">
         <label class="row between"><span>Tor devresini otomatik değiştir</span>
           <select id="setRotate"><option value="0">Kapalı</option><option value="5">5 dakikada bir</option><option value="10">10 dakikada bir</option><option value="15">15 dakikada bir</option><option value="30">30 dakikada bir</option><option value="60">Saatte bir</option></select></label>
-        <p class="muted small">Değişimde bu cihazın buluşma devreleri kapatılır ve NEWNYM gönderilir; sohbet yeni rölelerle yeniden kurulur. Görüşme sırasında otomatik değişim yapılmaz. Giriş (guard) rölesi Tor'un güvenlik tasarımı gereği uzun süre sabit kalır (Tor birkaç sabit giriş rölesi arasında seçim yapabilir).</p>
+        <p class="muted small">Otomatik değişimde sohbet kesilmez: önce yeni rölelerle yeni bir bağlantı kurulur, sonra eskisi kapatılır (yanıt bekleyen mesajlar yeniden gönderilir). <b>Anlık değiştir</b> ise tüm bağlantıları kapatır, buluşma devrelerini yıkar ve NEWNYM gönderir (birkaç saniyelik kesinti). Görüşme sırasında otomatik değişim yapılmaz. Giriş (guard) rölesi Tor'un güvenlik tasarımı gereği uzun süre sabit kalır (Tor birkaç sabit giriş rölesi arasında seçim yapabilir).</p>
       </div>
       <div class="card">
         <label class="row between"><span>Otomatik kilit</span>
@@ -132,7 +133,7 @@
       <h3>Tor ve "3 sunucu"</h3>
       <p>Gizli Hat'ın tüm trafiği (mesaj, dosya, arama, el sıkışma) yalnızca uygulamaya gömülü Tor üzerinden gider; Tor hazır değilse hiçbir bağlantı kurulmaz (açık internete geri dönüş yoktur).</p>
       <p>İki onion hizmeti arasında <b>çıkış düğümü (exit) yoktur</b>, dolayısıyla tek bir "çıkış IP'si" de yoktur. Sizin tarafınızda 3 röle (giriş, orta, buluşma noktası), karşı tarafta da kendi 3 rölesi bulunur. Sağ üstteki 🧅 düğmesi <b>sizin tarafınızdaki</b> rölelerin takma adını, IP'sini ve ülkesini (Tor'un kendi GeoIP verisinden, çevrimdışı) gösterir. Karşı tarafın rölelerini göremezsiniz, o da sizinkileri göremez. Karşı taraf sizin IP adresinizi hiçbir zaman görmez.</p>
-      <p><b>Anlık değiştir</b> ve otomatik değişim (varsayılan 10 dk) buluşma devrelerini kapatıp yenisini kurar. <b>Giriş rölesi (guard) değişmez</b>: Tor bunu bilerek haftalarca/aylarca sabit tutar (az sayıdaki birincil giriş rölesinden biri kullanılır); sık değişen giriş rölesi, sizi izlemeye çalışan birinin er geç kendi rölesine denk gelmesini kolaylaştırır. Orta röle de günlerce sabit kalabilir (vanguard koruması).</p>
+      <p><b>Otomatik değişim</b> (varsayılan 10 dk) kesintisizdir: yeni rölelerden yeni bağlantı kurulduktan sonra eski bağlantı ve eski buluşma devresi kapatılır. <b>Anlık değiştir</b> tam yenilemedir: tüm buluşma devreleri kapatılır, NEWNYM gönderilir ve sohbet yeniden kurulur. <b>Giriş rölesi (guard) değişmez</b>: Tor bunu bilerek haftalarca/aylarca sabit tutar (az sayıdaki birincil giriş rölesinden biri kullanılır); sık değişen giriş rölesi, sizi izlemeye çalışan birinin er geç kendi rölesine denk gelmesini kolaylaştırır. Orta röle de günlerce sabit kalabilir (vanguard koruması).</p>
       <h3>Şifreleme</h3>
       <ul>
         <li>Kimlik: Ed25519 anahtar çifti (bu anahtar aynı zamanda onion adresinizdir; <code>0x</code> kimliği = açık anahtar + sağlama).</li>

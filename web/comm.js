@@ -1,4 +1,4 @@
-/* Turan Asistan – sesli arama / mesaj / WhatsApp / X komut çözümleyici (DOM'suz, test edilebilir) */
+/* Turan Asistan – sesli arama / mesaj / WhatsApp komut çözümleyici (DOM'suz, test edilebilir) */
 (function (root) {
   'use strict';
   function lower(s) { return String(s || '').replace(/İ/g, 'i').replace(/I/g, 'ı').toLocaleLowerCase('tr-TR'); }
@@ -23,7 +23,7 @@
 
   // Klavyesiz yazımlar
   var FIX = [[/\bgonder/gi, 'gönder'], [/\boldugumu\b/gi, 'olduğumu'], [/\bolmadigimi\b/gi, 'olmadığımı'], [/\bsoyle\b/gi, 'söyle'], [/\bcaldir\b/gi, 'çaldır'],
-    [/\bzaman tunel/gi, 'zaman tünel'], [/\boldugumu\b/gi, 'olduğumu'], [/\bolacagimi\b/gi, 'olacağımı'], [/\bozetle/gi, 'özetle'], [/\barsiv/gi, 'arşiv'], [/\buzerinden\b/gi, 'üzerinden'], [/\bmisin\b/gi, 'mısın']];
+    [/\boldugumu\b/gi, 'olduğumu'], [/\bolacagimi\b/gi, 'olacağımı'], [/\bozetle/gi, 'özetle'], [/\barsiv/gi, 'arşiv'], [/\buzerinden\b/gi, 'üzerinden'], [/\bmisin\b/gi, 'mısın']];
 
   var WA_RE = /\s*\b(?:whats\s?app|whatsup|vatsap|vatsapp|watsap|wp|wapp)(?:['’]?(?:tan|dan|ten|den|la|le|ile|ın|ten))?(?:\s+(?:ile|üzerinden|üstünden|mesajı|mesaj))?\b/i;
   var SMS_RE = /\s*\b(?:sms|kısa mesaj|kisa mesaj)(?:['’]?(?:le|la|ile|den|dan))?(?:\s+(?:ile|olarak))?(?=\s)/i;
@@ -40,9 +40,6 @@
     if (!t) return null;
     FIX.forEach(function (f) { t = t.replace(f[0], f[1]); });
     var l = lower(t), m;
-    // X / Twitter
-    if (/(twitter|tivitır|tweeter|x zaman|zaman tünel|x akış|^x['’]?(i|ı|te|deki)\s)/.test(l) && /(özetle|özet|neler var|gündem|oku)/.test(l)) return { type: 'x', auto: true };
-    if (/^(twitter|x)['’]?(ı|i)? aç$|^(twitter|x zaman tüneli)'?(ni|ı)? aç$/.test(l)) return { type: 'x', auto: false };
     // Arşiv
     if ((m = t.match(/^(?:arşive|arşivden|arşivde|arşiv botuna)\s+(?:sor|ara|bak)\s*[:,]?\s+(.+)$/i))) return { type: 'archive', bot: '', q: m[1] };
     if ((m = t.match(/^(.+?)\s+(?:botuna|botundan|arşivine|arşivinden)\s+(?:sor|ara|bak)\s*[:,]?\s+(.+)$/i))) return { type: 'archive', bot: m[1], q: m[2] };

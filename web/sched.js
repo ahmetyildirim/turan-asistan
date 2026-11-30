@@ -57,13 +57,20 @@
     return s;
   }
   // Açık işleri tarihe göre grupla (her grupta acil olanlar önce)
+  // v1.5.1: süresi geçen / bugün / 2 gün içinde son tarihli görevler arzın başında (tasks.js ile aynı kural)
+  function soonLimit() { var p = istParts(); return ymd(istParts(new Date(Date.UTC(p.y, p.m - 1, p.d + 2, 9)))); }
   function arzGroups(items) {
-    var open = items.filter(function (i) { return i.status === 'open'; })
+    var lim = soonLimit();
+    var isSoon = function (i) { return i.due && /^\d{4}-\d{2}-\d{2}$/.test(i.due) && i.due <= lim; };
+    var all = items.filter(function (i) { return i.status === 'open'; });
+    var soon = all.filter(isSoon).sort(function (a, b) { return (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || ((b.prio === 'acil') - (a.prio === 'acil')); });
+    var open = all.filter(function (i) { return !isSoon(i); })
       .sort(function (a, b) { return a.created < b.created ? -1 : 1; });
     var groups = [];
+    if (soon.length) groups.push({ date: '⚠ Süresi geçen / yaklaşan', soon: true, items: soon.map(itemLine), urgent: [] });
     open.forEach(function (it) {
       var d = fmtDate(it.created), last = groups[groups.length - 1];
-      if (!last || last.date !== d) groups.push(last = { date: d, items: [], urgent: [] });
+      if (!last || last.date !== d || last.soon) groups.push(last = { date: d, items: [], urgent: [] });
       (it.prio === 'acil' ? last.urgent : last.items).push(itemLine(it));
     });
     groups.forEach(function (g) { g.items = g.urgent.concat(g.items); delete g.urgent; });
@@ -73,7 +80,7 @@
     var g2 = arzGroups(items);
     if (!g2.length) return '';
     var lines = [ARZ_HEAD];
-    g2.forEach(function (g) { lines.push(g.date + ' tarihli:'); g.items.forEach(function (t) { lines.push('• ' + t); }); });
+    g2.forEach(function (g) { lines.push(g.soon ? g.date + ':' : g.date + ' tarihli:'); g.items.forEach(function (t) { lines.push('• ' + t); }); });
     lines.push(ARZ_TAIL);
     return lines.join('\n');
   }

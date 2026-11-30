@@ -19,6 +19,7 @@
   <div class="brand"><img src="icons/icon-192.png" alt=""><div><b>Turan Asistan</b><small id="nextInfo">&nbsp;</small></div></div>
   <div class="topbtns"><button class="iconbtn ghost" id="btnVoice" title="Sesli komut" aria-label="Sesli komut">🎙</button><button class="iconbtn" id="btnArz" title="Şimdi arz et">Arz</button></div>
 </header>
+<div id="szBanner" class="szbanner hidden" role="status">🛡 <b>HASSAS BÖLGE MODU AÇIK</b> — bulut, kamera ve ağ ses tanıma kapalı; yalnız çevrimdışı komutlar. <button id="szOff" type="button">Kapat</button></div>
 
 <main>
   <!-- AÇIK İŞLER -->
@@ -34,7 +35,7 @@
     <h2>Takipteki açık işler <span id="openCount" class="pill">0</span><span id="urgCount" class="pill red hidden"></span></h2>
     <div class="search"><input id="q" type="search" placeholder="🔍 Listede ara…" autocomplete="off" aria-label="Listede ara"></div>
     <div class="filters" id="filters">
-      <button data-f="all" class="on">Tümü</button><button data-f="acil">Acil</button><button data-f="due">Son tarihli</button><button data-f="rem">Hatırlatmalı</button><button data-f="att">Ekli</button>
+      <button data-f="all" class="on">Tümü</button><button data-f="acil">Acil</button><button data-f="due">Son tarihli</button><button data-f="rem">Hatırlatmalı</button><button data-f="att">Ekli</button><button data-f="rec">Tekrarlayan</button>
     </div>
     <ul id="openList" class="list"></ul>
     <p id="openEmpty" class="empty hidden">Komutanım, takipte açık iş bulunmuyor.</p>
@@ -57,17 +58,6 @@
     <div class="card native-only" id="gizliCard">
       <p class="muted small">Tor ağı üzerinden <b>numarasız, hesapsız</b> eşler arası mesajlaşma, dosya ve sesli arama. Kimliğiniz <code>0x…</code> ile başlar; kişiler kimliklerini birbirine vererek bağlanır. Sohbette sağ üstte Tor röleleri görünür; devre 10 dakikada bir (ya da anında) değişir. PIN ile kilitli, ekran görüntüsü engelli.</p>
       <button id="gizliOpen" class="primary wide">🛡️ Gizli Hat'ı aç</button>
-    </div>
-    <h2 class="native-only">X (Twitter) zaman tüneli</h2>
-    <div class="card native-only" id="xCard">
-      <p class="muted small">X'e uygulama içindeki pencerede <b>kendi hesabınızla</b> giriş yapın. Şifreniz Turan'a verilmez ve saklanmaz; yalnızca X'in oturum çerezi bu telefonda kalır. “Özetle” dediğinizde zaman tünelinizi kaydırarak okur ve özetler.</p>
-      <table class="kv">
-        <tr><td>Oturum</td><td id="xState">—</td></tr>
-        <tr><td>Taranacak ekran sayısı</td><td><select id="xScreens" class="mini"><option>5</option><option>10</option><option>15</option><option>25</option><option>40</option></select></td></tr>
-      </table>
-      <div class="row2"><button id="xOpen">𝕏 X'i aç / giriş</button><button id="xSum" class="primary">Zaman tünelini özetle</button></div>
-      <div id="xLast" class="hidden"><div class="src" id="xLastAt"></div><p class="pw small" id="xLastText"></p><div class="b"><button id="xSpeak">🔊 Oku</button><button id="xNote">📌 Not al</button></div></div>
-      <button id="xLogout" class="wide small">X oturumunu kapat</button>
     </div>
   </section>
 
@@ -143,7 +133,7 @@
       <ul class="small">
         <li>WhatsApp otomatik gönderme, telefon araması ve SMS komutları</li>
         <li>Gizli Hat (Tor üzerinden şifreli mesaj ve sesli arama)</li>
-        <li>Arşiv tarama (PDF/OCR), X (Twitter) zaman tüneli özeti, yapay zekâ ile analiz</li>
+        <li>Arşiv tarama (PDF/OCR), yapay zekâ ile analiz</li>
         <li>Android güncelleyici (Drive APK), ana ekran kısayolu / hızlı ayar kutucuğu</li>
         <li>Sesle not alma (konuşma tanıma) — komutları yazarak verebilirsiniz</li>
       </ul>
@@ -213,6 +203,23 @@
       <button id="btnAiClear" class="wide">Anahtarı sil</button>
     </div>
 
+    <h2 class="native-only">Bulut komut katmanı (isteğe bağlı)</h2>
+    <div class="card native-only" id="cloudCard">
+      <label class="row"><input type="checkbox" id="cloudCmd"> ☁️ Karmaşık/serbest sesli komutları buluta sor</label>
+      <p id="cloudStatus" class="muted small"></p>
+      <p class="muted small">Varsayılan olarak <b>kapalıdır</b>; görev kaydetme/kapatma, not, hatırlatıcı, listeleme ve ayarlar her zaman telefonda çevrimdışı çalışır. Açarsanız yalnızca Turan'ın tanımadığı istekler ve “buluta sor: …” komutları yukarıdaki servise gider; gönderilen bağlam <b>yalnızca açık görevlerin metni/tarihi ve birkaç ayardır</b>. <b>Gizli Hat verisi (kişiler, 0x kimlikleri, mesajlar, onion adresleri, arama bilgisi) hiçbir koşulda gönderilmez</b>; Gizli Hat'tan söz eden istekler buluta hiç çıkmaz ve bulut, Gizli Hat ekranlarını açamaz. Bulut kullanıldığında yanıtın başında ☁️ işareti görünür. İnternet ya da anahtar yoksa komut çevrimdışı işlenir.</p>
+    </div>
+
+    <h2>Güvenlik</h2>
+    <div class="card" id="secCard">
+      <label class="row native-only"><input type="checkbox" id="lockOn"> 🔒 Uygulama kilidi (parmak izi/yüz; yoksa telefonun PIN/deseni)</label>
+      <label class="lbl native-only">Arka plandan dönünce kilitle<select id="lockTimeout"><option value="0">Hemen</option><option value="1">1 dakika sonra</option><option value="5">5 dakika sonra</option><option value="15">15 dakika sonra</option><option value="30">30 dakika sonra</option></select></label>
+      <p id="lockStatus" class="muted small native-only"></p>
+      <label class="row native-only"><input type="checkbox" id="szOn"> 🛡 Hassas bölge modu</label>
+      <p class="muted small native-only">Açıkken bulut yapay zekâ (komut, araştırma cevabı, belge analizi), kamera gerektiren özellikler (fotoğraf eki, QR kamera) ve ağ üzerinden ses tanıma kapanır; yalnız çevrimdışı komutlar çalışır. Ekranın üstünde ve bildirimlerde kalıcı gösterge çıkar. Hızlı Ayarlar'a “Hassas bölge” kutucuğunu ekleyebilir ya da “Turan, hassas bölge modunu aç” diyebilirsiniz. (Turan konum kullanmaz.)</p>
+      <p class="muted small desk-only">Linux sürümünde uygulama kilidi ve hassas bölge modu yoktur (bilgisayarın oturum kilidini kullanın; Linux sürümünde zaten bulut, kamera ve ses tanıma bulunmaz).</p>
+    </div>
+
     <h2>Görünüm</h2>
     <div class="card">
       <label class="lbl">Tema<select id="theme"><option value="auto">Otomatik (telefona göre)</option><option value="light">Açık</option><option value="dark">Koyu</option></select></label>
@@ -221,6 +228,7 @@
     <h2>Ses</h2>
     <div class="card">
       <label class="row"><input type="checkbox" id="autoSpeak"> Arz ekranı açılınca sesli oku</label>
+      <label class="row native-only"><input type="checkbox" id="contListen"> 🔁 Eller serbest: komut penceresi açıkken sürekli dinle (yalnız ön planda; ilk komuttan sonra “Turan, …” diye başlayın; “Turan dur” ile kapanır)</label>
       <p id="voiceStatus" class="muted small"></p>
     </div>
 
@@ -266,7 +274,7 @@
         <li><i>“Fatura ödemesi kontrolü tamamlandı”</i> (en yakın işi kapatır)</li>
         <li><i>“Araştır: e-imza nasıl alınır”</i> · <i>“Elektronik fatura nedir”</i></li>
         <li><i>“Ahmet'i ara”</i> · <i>“Mehmet'e evde olduğumu mesaj at”</i> · <i>“Mehmet'e WhatsApp'tan geliyorum yaz”</i></li>
-        <li><i>“Arşive sor: …”</i> · <i>“Hukuk botuna sor: …”</i> · <i>“Twitter'ı özetle”</i> · <i>“Gizli hattı aç”</i></li>
+        <li><i>“Arşive sor: …”</i> · <i>“Hukuk botuna sor: …”</i> · <i>“Gizli hattı aç”</i></li>
       </ul>
     </div>
     <h2>Arşiv tarama</h2>
@@ -301,11 +309,6 @@
       <p>Araştır → <i>Gizli Hat'ı aç</i> ya da sesli <i>“Gizli hattı aç”</i>. İlk açılışta telefonda bir anahtar çifti üretilir; kimliğiniz <code>0x</code> ile başlar ve aynı zamanda Tor onion adresinizdir. Numara, e-posta, sunucu hesabı yoktur. Karşı tarafın kimliğini yapıştırın ya da QR'ını okutun; o kabul edince bağlantı kurulur. Mesajlar, dosyalar ve sesli aramalar yalnızca uygulamaya gömülü Tor üzerinden, ayrıca uçtan uca şifreli gider.</p>
       <p>Sohbette sağ üstteki 🧅 düğmesi sizin taraftaki Tor rölelerinin IP ve ülkelerini gösterir; <i>Anlık değiştir</i> ile yeni devre kurulur, varsayılan olarak 10 dakikada bir kendiliğinden değişir. Ayrıntılı açıklama ve dürüst sınırlar Gizli Hat içindeki <b>?</b> sayfasındadır.</p>
       <p class="muted small">Sunucu olmadığı için mesajlar iki taraf aynı anda çevrimiçiyken iletilir. Tor'da sesli aramada 1–3 sn gecikme normaldir. Bu özellik onaylı bir askeri haberleşme sistemi değildir; telefonun kendisi en zayıf halkadır.</p>
-    </div>
-    <h2>X (Twitter) zaman tüneli</h2>
-    <div class="card">
-      <p>Araştır → <i>X'i aç</i> ile uygulama içindeki pencerede kendi hesabınızla giriş yapın (şifreniz saklanmaz). <i>Zaman tünelini özetle</i> ya da sesli <i>“Twitter'ı özetle”</i> dediğinizde Turan ayarlı ekran sayısı kadar kaydırıp gönderileri okur; en çok paylaşım yapanları, öne çıkan konuları ve dikkat çeken gönderileri özetler (yapay zekâ anahtarı varsa konu konu özet). Özeti sesli dinleyebilir veya not olarak kaydedebilirsiniz.</p>
-      <p class="muted small">X sayfa yapısını değiştirirse okuma aksayabilir; o durumda uygulamanın güncellenmesi gerekir.</p>
     </div>
     <h2>Öncelik, son tarih, hatırlatma</h2>
     <div class="card">
@@ -362,7 +365,23 @@
     <div id="arzText" class="arz"></div>
     <div class="actions">
       <button id="btnSpeak">🔊 Sesli oku</button>
+      <button id="btnTekmil" class="native-only">📄 Tekmil raporu</button>
       <button id="btnArzOk" class="primary">Tamam</button>
+    </div>
+  </div>
+</div>
+
+<!-- TEKMİL RAPORU (PDF) -->
+<div id="tekmilModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <div class="sheet-head"><img src="icons/icon-192.png" alt=""><b>Emir eri Turan tekmil raporu</b></div>
+    <p class="muted small">Açık görevler ve dönem içinde kapatılanlar PDF olarak hazırlanır (tarih, konu, ayrıntı, durum, açılış/kapanış tarihi). Gizli Hat verisi rapora asla girmez.</p>
+    <div class="row2"><label class="row"><input type="radio" name="tkRange" value="today" checked> Bugün</label><label class="row"><input type="radio" name="tkRange" value="week"> Bu hafta</label></div>
+    <p id="tekmilStatus" class="muted small"></p>
+    <div class="actions">
+      <button type="button" id="tekmilCancel">Vazgeç</button>
+      <button type="button" id="tekmilSave">⬇ İndirilenlere kaydet</button>
+      <button type="button" id="tekmilShare" class="primary">↗ Paylaş</button>
     </div>
   </div>
 </div>
@@ -376,6 +395,11 @@
       <label class="lbl">Öncelik<select id="editPrio"><option value="">Normal</option><option value="acil">Acil</option></select></label>
       <label class="lbl">Son tarih<input type="date" id="editDue"></label>
     </div>
+    <div class="grid2">
+      <label class="lbl">Tekrar<select id="editRec"><option value="">Yok</option><option value="daily">Günlük</option><option value="weekly">Haftalık</option><option value="monthly">Aylık</option></select></label>
+      <label class="lbl">Ayrıntı<input type="text" id="editDetail" autocomplete="off" placeholder="İsteğe bağlı"></label>
+    </div>
+    <p class="muted small">Tekrarlayan görev kapatılınca ya da dönemi gelince sıradaki görev kendiliğinden açılır. “Takibe gerek yok” tekrarı durdurur.</p>
     <label class="lbl">Hatırlatma (tek sefer, İstanbul saati)<input type="datetime-local" id="editRem"></label>
     <div class="quick" id="remQuick"><button type="button" data-q="60">1 saat sonra</button><button type="button" data-q="tom9">Yarın 09:00</button><button type="button" data-q="clear">Hatırlatmayı kaldır</button></div>
     <div class="actions">
@@ -419,8 +443,9 @@
       <input id="voiceInput" type="text" placeholder="Komut söyleyin veya yazın…" autocomplete="off" enterkeyhint="go" aria-label="Komut">
       <button type="button" id="voiceMic" class="mic" title="Konuş" aria-label="Konuş">🎤</button>
     </div>
+    <div id="voiceMode" class="muted small hidden"></div>
     <div id="voiceReply" class="banner hidden"></div>
-    <p class="muted small">Örnek: “Not al: rapor hazırlanacak” · “Yarın 10'da Mehmet'i aramayı hatırlat” · “Arz et” · “Fatura tamamlandı” · “Araştır: …” · “Ahmet'i ara” · “Mehmet'e evde olduğumu mesaj at” · “Twitter'ı özetle” · “Arşive sor: …” · “Gizli hattı aç”</p>
+    <p class="muted small">Örnek: “Turan, şu görevi kaydet” · “Yarın toner sayımı görevi ekle” · “Toner sayımını tamamladık kapat” · “Not al: rapor hazırlanacak” · “Yarın 10'da Mehmet'i aramayı hatırlat” · “Bugün ne var” · “Koyu temaya geç” · “Yardım” · “Araştır: …” · “Ahmet'i ara” · “Mehmet'e evde olduğumu mesaj at” · “Arşive sor: …” · “Gizli hattı aç”</p>
     <div class="actions">
       <button type="button" id="voiceClose">Kapat</button>
       <button type="submit" class="primary">Uygula</button>
@@ -458,6 +483,8 @@
 
 <script src="sched.js"></script>
 <script src="comm.js"></script>
+<script src="tasks.js"></script>
+<script src="intent.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

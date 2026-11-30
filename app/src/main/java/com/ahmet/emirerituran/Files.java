@@ -257,7 +257,7 @@ public final class Files {
     /** Genel sohbet çağrısı (sistem + kullanıcı mesajı). */
     static String aiChatSys(Context c, String system, String user) throws Exception {
         android.content.SharedPreferences p = Store.prefs(c);
-        String url = p.getString("ai_url", "").trim(), model = p.getString("ai_model", "").trim(), key = p.getString("ai_key", "").trim();
+        String url = p.getString("ai_url", "").trim(), model = p.getString("ai_model", "").trim(), key = AiSecrets.key(c).trim();
         if (key.isEmpty()) throw new IOException("Yapay zekâ anahtarı girilmemiş");
         if (url.isEmpty()) url = "https://api.openai.com/v1";
         if (model.isEmpty()) model = "gpt-4o-mini";
@@ -282,7 +282,7 @@ public final class Files {
 
     static JSONObject ai(Context c, String text, String attId, String mime) throws Exception {
         android.content.SharedPreferences p = Store.prefs(c);
-        String url = p.getString("ai_url", "").trim(), model = p.getString("ai_model", "").trim(), key = p.getString("ai_key", "").trim();
+        String url = p.getString("ai_url", "").trim(), model = p.getString("ai_model", "").trim(), key = AiSecrets.key(c).trim();
         if (key.isEmpty()) throw new IOException("Yapay zekâ anahtarı girilmemiş");
         if (url.isEmpty()) url = "https://api.openai.com/v1";
         if (model.isEmpty()) model = "gpt-4o-mini";

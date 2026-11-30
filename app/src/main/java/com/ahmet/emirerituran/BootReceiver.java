@@ -9,6 +9,7 @@ public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
         Store.afterChange(c);
+        SecureZone.refresh(c);   // v1.5.1: hassas bölge göstergesi yeniden başlatmada da kalır
         String a = intent == null ? null : intent.getAction();
         // Gizli Hat: açılışta yalnızca kullanıcı "açılışta çevrimiçi ol" dediyse; güncellemeden sonra ise
         // güncelleme öncesi çevrimiçiyse kaldığı yerden devam eder.

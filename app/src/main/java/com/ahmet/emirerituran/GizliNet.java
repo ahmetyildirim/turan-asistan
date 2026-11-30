@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
@@ -30,6 +32,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.security.SecureRandom;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,7 +59,14 @@ final class GizliNet {
     private final Map<Long, List<Session>> sessions = new HashMap<>();
     private final Set<Long> openChats = Collections.synchronizedSet(new HashSet<Long>());
     private final Set<Long> connecting = Collections.synchronizedSet(new HashSet<Long>());
-    private final Map<Long, Long> nextTry = new HashMap<>(), backoff = new HashMap<>();
+    private final Map<Long, Long> nextTry = new HashMap<>();
+    /** Art arda başarısız bağlantı sayısı (GizliRetry); 'backoff' kilit nesnesi olarak da kullanılır. */
+    private final Map<Long, Integer> backoff = new HashMap<>();
+    /** v1.5.1 otomatik devre değişimi: kişi → değişimin başladığı an (yeni oturum kurulana dek eskiler korunur). */
+    private final Map<Long, Long> migrating = new HashMap<>(), migNext = new HashMap<>();
+    private final Map<Long, Long> lastFetch = new HashMap<>();
+    private final Random rnd = new SecureRandom();
+    private ConnectivityManager.NetworkCallback netCb;
     private final Map<Long, String> lastErr = new HashMap<>();
     private volatile boolean running = false;
     private Thread sched;
@@ -76,10 +87,12 @@ final class GizliNet {
     synchronized void start() {
         running = true;
         tor().start();
+        registerNet();
         if (sched == null || !sched.isAlive()) { sched = new Thread(this::loop, "gz-sched"); sched.start(); }
     }
     synchronized void stop() {
         running = false;
+        unregisterNet();
         call.hangup("offline");
         closeAll();
         closeServer(); if (sockFile != null) sockFile.delete();
@@ -87,6 +100,69 @@ final class GizliNet {
         emit("tor", tor().status());
     }
     boolean running() { return running; }
+
+    // ---------- v1.5.1: geri çekilme sıfırlama (yayın / ağ değişimi / ön plan) + onion tanımı ön yükleme ----------
+    private void registerNet() {
+        if (netCb != null) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { resetBackoff("net"); }
+            };
+            cm.registerDefaultNetworkCallback(cb); netCb = cb;
+        } catch (Exception e) { netCb = null; }
+    }
+    private void unregisterNet() {
+        try { if (netCb != null) ((ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCb); } catch (Exception ignored) {}
+        netCb = null;
+    }
+    /** Tüm kişilerin bekleme sürelerini sıfırlar: bekleyen verisi olanlara hemen bağlanılır. */
+    void resetBackoff(String why) {
+        synchronized (backoff) { backoff.clear(); nextTry.clear(); }
+        dlog("backoff reset: " + why);
+        if ("net".equals(why) || "publish".equals(why)) abortStaleDials(why);
+        wake();
+    }
+    /** Devam eden giden bağlantı denemesi (Tor SOCKS isteği). */
+    static final class Dial { final Socket s; final long t0; volatile boolean aborted; Dial(Socket s, long t0) { this.s = s; this.t0 = t0; } }
+    private final Map<Long, Dial> dialing = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * v1.5.1: Ağ geri gelince / onion yeniden yayınlanınca, olaydan önce başlamış bağlantı denemeleri iptal edilir. Kopuk ağda
+     * başlamış bir SOCKS isteği Tor'da ~120 sn asılı kalabiliyordu (iki cihazlı test: ağ dönüşünden sonra 124 sn); bu sürede
+     * aynı kişiye yeni deneme yapılamıyordu. İptal edilen deneme geri çekilme cezası almadan hemen yenilenir.
+     */
+    private void abortStaleDials(String why) {
+        long now = System.currentTimeMillis(); int n = 0;
+        for (Dial d : dialing.values()) if (now - d.t0 > 5000) { d.aborted = true; try { d.s.close(); } catch (Exception ignored) {} n++; }
+        if (n > 0) dlog("aborted stale dials n=" + n + " on " + why);
+    }
+    /** Onion tanımımız Tor ağına yüklendi (yeniden başlatma sonrası dahil): karşı taraflar bize ulaşabilir, biz de hemen deneriz. */
+    void onPublished() { resetBackoff("publish"); prefetch("publish"); }
+    /** Uygulama ön plana geldi. */
+    void onForeground() { if (!running) return; resetBackoff("foreground"); prefetch("foreground"); }
+
+    /**
+     * Onaylı/eklenmiş kişilerin onion tanımlarını önceden indirir (HSFETCH). Bağlantı kurulmaz. Gelen (onaylanmamış) istekler için yapılmaz.
+     * Kişi başına 5 dk'da en fazla bir kez, en son etkin 12 kişi.
+     */
+    void prefetch(final String why) {
+        final GizliTor t = tor(); if (!running || !t.ready) return;
+        new Thread(() -> {
+            try {
+                List<GizliStore.Contact> l = new ArrayList<>(st().contacts());
+                Collections.sort(l, (a, b) -> Long.compare(b.last, a.last));
+                int n = 0; long now = System.currentTimeMillis();
+                for (GizliStore.Contact k : l) {
+                    if (n >= 12) break;
+                    if ("blocked".equals(k.state) || "in".equals(k.state) || online(k.id) || connecting.contains(k.id)) continue;
+                    synchronized (lastFetch) { Long lf = lastFetch.get(k.id); if (lf != null && now - lf < 300000) continue; lastFetch.put(k.id, now); }
+                    if (t.hsFetch(k.onion())) n++;
+                    Thread.sleep(250);
+                }
+                dlog("prefetch " + why + " n=" + n);
+            } catch (Exception ignored) {}
+        }, "gz-prefetch").start();
+    }
 
     /** Tor hazır olunca: unix soketini aç, kimlik anahtarıyla onion hizmetini yayınla. */
     void onTorReady() {
@@ -143,7 +219,10 @@ final class GizliNet {
         final GizliStore.Contact k; final boolean outgoing; final DataInputStream in; final OutputStream out; final Closeable sock;
         final GizliCrypto.Aead tx, rx; volatile boolean alive = true; final long started = System.currentTimeMillis(); volatile long lastRx = started, lastTx = started;
         final Map<String, Partial> partial = new HashMap<>();
-        Session(GizliStore.Contact k, boolean outgoing, InputStream in, OutputStream out, Closeable sock, byte[] txk, byte[] rxk) {
+        /** v1.5.1: devre dönemi (SOCKS yalıtım adı) ve bağlantının başladığı an; canlılık: yanıt beklenen ilk gönderim + son yoklama. */
+        final int ep; final long connStart; volatile long awaitSince = 0, probeAt = 0; volatile int bulk = 0;
+        Session(GizliStore.Contact k, boolean outgoing, InputStream in, OutputStream out, Closeable sock, byte[] txk, byte[] rxk, int ep, long connStart) {
+            this.ep = ep; this.connStart = connStart;
             this.k = k; this.outgoing = outgoing; this.in = new DataInputStream(in); this.out = out; this.sock = sock; tx = new GizliCrypto.Aead(txk); rx = new GizliCrypto.Aead(rxk);
         }
         void send(int type, byte[] payload) throws IOException {
@@ -153,11 +232,21 @@ final class GizliNet {
                 byte[] ct = tx.seal(pt); int n = ct.length;
                 out.write(new byte[]{(byte) (n >>> 24), (byte) (n >>> 16), (byte) (n >>> 8), (byte) n}); out.write(ct); out.flush();
             }
-            lastTx = System.currentTimeMillis();
+            long now = System.currentTimeMillis(); lastTx = now;
+            // Yanıt/karşı trafik beklenen gönderim: bundan sonra hiç çerçeve gelmezse yoklanır (GizliRetry.liveness)
+            if (type != T_PONG && type != T_ACK && type != T_PING && (awaitSince == 0 || lastRx >= awaitSince)) awaitSince = now;
+        }
+        /** Yoklama: ping gönder; yanıt (herhangi bir çerçeve) gelmezse oturum kısa sürede ölü sayılır. */
+        void probe() throws IOException {
+            long now = System.currentTimeMillis();
+            if (awaitSince == 0 || lastRx >= awaitSince) awaitSince = now;
+            probeAt = now;
+            sendJ(T_PING, j("t", now));
         }
         void sendJ(int type, JSONObject o) throws IOException { send(type, o.toString().getBytes(StandardCharsets.UTF_8)); }
         void close() {
             if (!alive) return; alive = false;
+            if (!BuildConfig.GZ_SECURE) { StackTraceElement[] t = new Throwable().getStackTrace(); dlog("close out=" + outgoing + " by " + (t.length > 1 ? t[1].getMethodName() + ":" + t[1].getLineNumber() : "?") + (t.length > 2 ? " < " + t[2].getMethodName() + ":" + t[2].getLineNumber() : "")); }
             try { sock.close(); } catch (Exception ignored) {}
             for (Partial p : partial.values()) p.abort(); partial.clear();
             removeSession(this);
@@ -171,7 +260,7 @@ final class GizliNet {
                     byte[] pl = new byte[pt.length - 1]; System.arraycopy(pt, 1, pl, 0, pl.length);
                     try { dispatch(this, pt[0] & 255, pl); } catch (Exception e) { /* tek çerçeve hatası oturumu düşürmez */ }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) { dlog("read end out=" + outgoing + " " + e.getClass().getSimpleName() + ": " + e.getMessage());
             } finally { close(); }
         }
     }
@@ -185,18 +274,23 @@ final class GizliNet {
         List<Session> old = new ArrayList<>();
         synchronized (sessions) {
             List<Session> l = sessions.get(s.k.id); if (l == null) { l = new ArrayList<>(); sessions.put(s.k.id, l); }
-            for (Session x : l) if (x.outgoing == s.outgoing) old.add(x);
+            // Aynı yönde eski oturum kapatılır; yalnız otomatik devre değişiminde (farklı dönem, giden) eski oturum yeni kurulana dek korunur, döngü sessiz anda kapatır
+            for (Session x : l) if (x.outgoing == s.outgoing && !(s.outgoing && x.ep != s.ep)) old.add(x);
             l.add(s);
         }
         for (Session x : old) x.close();
         dlog("session+ out=" + s.outgoing + " replaced=" + old.size());
         synchronized (backoff) { backoff.remove(s.k.id); nextTry.remove(s.k.id); lastErr.remove(s.k.id); }
         emit("presence", j("cid", s.k.id, "online", true));
+        wake();
     }
     private void removeSession(Session s) {
         boolean any; dlog("session- out=" + s.outgoing + " age=" + (System.currentTimeMillis() - s.started) / 1000 + "s rxAgo=" + (System.currentTimeMillis() - s.lastRx) / 1000 + "s");
         synchronized (sessions) { List<Session> l = sessions.get(s.k.id); if (l != null) l.remove(s); any = l != null && !l.isEmpty(); }
-        if (!any) { emit("presence", j("cid", s.k.id, "online", false)); call.peerLost(s.k.id); }
+        if (!any) { emit("presence", j("cid", s.k.id, "online", false)); call.peerLost(s.k.id); return; }
+        // Kapanan oturumda onayı gelmemiş mesajlar kalan oturumdan hemen yeniden gönderilir (alıcı mid ile tekrarı ayıklar)
+        final Session r = session(s.k.id);
+        if (r != null && running) new Thread(() -> { try { if (st().hasPending(r.k.id)) flush(r); } catch (Exception e) { r.close(); } }, "gz-reflush").start();
     }
     Session session(long cid) {
         synchronized (sessions) {
@@ -232,12 +326,13 @@ final class GizliNet {
     /** Bizim başlattığımız bağlantı (yalnızca Tor SOCKS → karşı tarafın .onion adresi). */
     private void connect(GizliStore.Contact k) throws Exception {
         GizliTor t = tor(); if (!t.ready || t.socks <= 0) throw new IOException("Tor hazır değil");
-        Socket s = new Socket();
+        final int ep = epoch; final long t0 = System.currentTimeMillis();
+        Socket s = new Socket(); final Dial dial = new Dial(s, t0); dialing.put(k.id, dial);
         try {
             s.connect(new InetSocketAddress("127.0.0.1", t.socks), 10000);
             s.setSoTimeout(150000); s.setTcpNoDelay(true);
             DataInputStream in = new DataInputStream(s.getInputStream()); OutputStream o = s.getOutputStream();
-            socks5(in, o, k.onion() + ".onion", 80, "gz" + k.id + "e" + epoch);
+            socks5(in, o, k.onion() + ".onion", 80, socksUser(k.id, ep));
             byte[] seed = st().seed(); byte[] me = GizliCrypto.edPublic(seed);
             byte[][] eph = GizliCrypto.xKeyPair(); byte[] nA = GizliCrypto.rand(16);
             byte[] m1 = GizliCrypto.cat(MAGIC, me, eph[1], nA); writeH(o, m1);
@@ -249,12 +344,18 @@ final class GizliNet {
             byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephB), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), me, edB), 64);
             GizliCrypto.wipe(eph[0]); GizliCrypto.wipe(seed);
             s.setSoTimeout(0);
-            final Session ss = new Session(k, true, in, o, s, sl(keys, 0, 32), sl(keys, 32, 32)); GizliCrypto.wipe(keys);
+            final Session ss = new Session(k, true, in, o, s, sl(keys, 0, 32), sl(keys, 32, 32), ep, t0); GizliCrypto.wipe(keys);
+            dlog("connect ms=" + (System.currentTimeMillis() - t0) + " ep=" + ep);
             addSession(ss);
             new Thread(ss::readLoop, "gz-rx").start();
             onSession(ss);
-        } catch (Exception e) { try { s.close(); } catch (Exception ignored) {} throw e; }
+        } catch (Exception e) {
+            try { s.close(); } catch (Exception ignored) {}
+            if (dial.aborted) throw new DialAborted();
+            throw e;
+        } finally { dialing.remove(k.id, dial); }
     }
+    static final class DialAborted extends IOException { DialAborted() { super("deneme yenileniyor"); } }
 
     private void incoming(LocalSocket c) {
         try {
@@ -287,7 +388,7 @@ final class GizliNet {
                 k.state = "ok"; k.pendAccept = true; st().updContact(k); sysMsg(k, "Bağlantı kuruldu. Güvenlik numarasını karşı tarafla ayrı bir kanaldan doğrulayın."); emit("contacts", null);
             }
             c.setSoTimeout(0);
-            final Session ss = new Session(k, false, in, o, c, sl(keys, 32, 32), sl(keys, 0, 32)); GizliCrypto.wipe(keys);
+            final Session ss = new Session(k, false, in, o, c, sl(keys, 32, 32), sl(keys, 0, 32), epoch, System.currentTimeMillis()); GizliCrypto.wipe(keys);
             addSession(ss);
             new Thread(ss::readLoop, "gz-rx").start();
             onSession(ss);
@@ -361,6 +462,7 @@ final class GizliNet {
         final String key = s.k.id + ":" + m.mid;
         if (!sendingFiles.add(key)) return;
         bulk.execute(() -> {
+            s.bulk++;
             try (InputStream in = st().encIn(new File(st().filesDir, m.body.optString("file")))) {
                 if (!s.alive) return;
                 JSONObject h = j("mid", m.mid, "ts", m.ts, "name", m.body.optString("name"), "mime", m.body.optString("mime"), "size", m.body.optLong("size"), "ttl", m.ttl);
@@ -380,7 +482,7 @@ final class GizliNet {
                 emit("msgs", j("cid", s.k.id));
             } catch (Exception e) {
                 emit("error", j("cid", s.k.id, "text", "Dosya gönderimi yarıda kaldı; bağlantı yenilenince tekrar denenecek."));
-            } finally { sendingFiles.remove(key); }
+            } finally { s.bulk--; sendingFiles.remove(key); }
         });
     }
 
@@ -522,9 +624,15 @@ final class GizliNet {
     void remove(long cid) { Session s; while ((s = session(cid)) != null) s.close(); st().deleteContact(cid); emit("contacts", null); }
 
     void chatOpen(long cid, boolean visible) {
-        if (visible) { openChats.add(cid); visibleChat = cid; st().markRead(cid, readReceipts()); sendReadAcks(cid); synchronized (backoff) { nextTry.put(cid, 0L); backoff.remove(cid); } wake(); }
+        if (visible) { openChats.add(cid); visibleChat = cid; st().markRead(cid, readReceipts()); sendReadAcks(cid); synchronized (backoff) { nextTry.put(cid, 0L); backoff.remove(cid); } wake(); prefetchOne(cid); }
         else { if (visibleChat == cid) visibleChat = -1; openChats.remove(cid); }
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(GizliService.NOTE_MSG);
+    }
+    /** Sohbet açılınca: oturum yoksa tanımı hemen indir (bağlantı denemesiyle paralel; tanım önbellekteyse Tor tekrar indirmez). */
+    private void prefetchOne(long cid) {
+        if (online(cid) || !tor().ready) return;
+        GizliStore.Contact k = st().contact(cid); if (k == null || "in".equals(k.state) || "blocked".equals(k.state)) return;
+        new Thread(() -> tor().hsFetch(k.onion()), "gz-prefetch1").start();
     }
     String lastError(long cid) { synchronized (backoff) { return lastErr.get(cid); } }
     long nextTryIn(long cid) { synchronized (backoff) { Long t = nextTry.get(cid); return t == null ? 0 : Math.max(0, t - System.currentTimeMillis()); } }
@@ -532,7 +640,15 @@ final class GizliNet {
 
     // ---------- devre değiştirme ----------
     int rotateMin() { return GizliStore.prefs(ctx).getInt("rotateMin", 10); }
+    /**
+     * manual=true ("Anlık değiştir"): tam yenileme — tüm oturumlar kapanır, buluşma devreleri kapatılır, NEWNYM (v1.5.0 davranışı).
+     * manual=false (otomatik, varsayılan 10 dk): make-before-break — NEWNYM yok, canlı oturum kesilmez; yeni dönem yalıtımıyla
+     * yeni devre üzerinden yeni oturum kurulur, eski oturum sessiz bir anda kapatılır, bu kişinin eski istemci buluşma devreleri kapatılır.
+     */
     void rotate(final boolean manual) {
+        if (!manual) { autoRotate(); return; }
+        synchronized (migrating) { migrating.clear(); migNext.clear(); }
+        synchronized (lastFetch) { lastFetch.clear(); } // NEWNYM onion tanım önbelleğini de temizler
         new Thread(() -> {
             epoch++;
             List<Session> all = new ArrayList<>(); synchronized (sessions) { for (List<Session> l : sessions.values()) all.addAll(l); }
@@ -546,9 +662,84 @@ final class GizliNet {
         }, "gz-rotate").start();
     }
 
+    private void autoRotate() {
+        long now = System.currentTimeMillis();
+        epoch++; lastRotate = now;
+        int n = 0;
+        synchronized (sessions) {
+            synchronized (migrating) {
+                migrating.clear(); migNext.clear();
+                for (Map.Entry<Long, List<Session>> e : sessions.entrySet()) {
+                    boolean live = false; for (Session x : e.getValue()) if (x.alive) live = true;
+                    if (live) { migrating.put(e.getKey(), now); n++; }
+                }
+            }
+        }
+        dlog("auto rotate ep=" + epoch + " migrate=" + n);
+        emit("rotated", j("closed", n, "manual", false, "at", lastRotate));
+        wake();
+    }
+    /** Döngüden: bu kişinin devre değişimini ilerletir. true dönerse kişi için başka işlem yapılmaz. */
+    private boolean migrateStep(GizliStore.Contact k, long now) {
+        Long mig; synchronized (migrating) { mig = migrating.get(k.id); }
+        if (mig == null) return false;
+        if (call.activeCid() == k.id) { synchronized (migrating) { migrating.remove(k.id); } return false; } // aramada dokunma
+        List<Session> ls = sessions(k.id);
+        if (ls.isEmpty()) { synchronized (migrating) { migrating.remove(k.id); } return false; } // oturum düştü → normal yeniden bağlanma (yeni dönemle)
+        Session fresh = null;
+        for (Session x : ls) if (x.outgoing && x.ep == epoch && x.connStart >= mig && (fresh == null || x.started > fresh.started)) fresh = x;
+        if (fresh != null) {
+            boolean done = true;
+            for (Session x : ls) {
+                if (x == fresh || x.started >= mig) continue; // değişimden sonra kurulanlar (karşı tarafın kendi değişimi dahil) korunur
+                if (GizliRetry.canRetire(now, x.lastRx, x.lastTx, fresh.started)) { dlog("retire old session out=" + x.outgoing); x.close(); } else done = false;
+            }
+            if (done) {
+                synchronized (migrating) { migrating.remove(k.id); }
+                final Session f = fresh; final String keep = socksUser(k.id, fresh.ep);
+                new Thread(() -> {
+                    int c = tor().closeOldClientRend(k.onion(), keep);
+                    dlog("migrated cid, closed old client rend=" + c);
+                    try { if (st().hasPending(k.id)) flush(f); } catch (Exception e) { f.close(); }
+                }, "gz-migrated").start();
+            }
+            return true;
+        }
+        if (now - mig > GizliRetry.MIGRATE_WINDOW) { synchronized (migrating) { migrating.remove(k.id); } dlog("migrate window expired, keeping old session"); return false; }
+        Long nx; synchronized (migrating) { nx = migNext.get(k.id); }
+        if (!connecting.contains(k.id) && (nx == null || now >= nx)) { synchronized (migrating) { migNext.put(k.id, now + GizliRetry.MIGRATE_RETRY); } startConnect(k, true); }
+        return false;
+    }
+
+    /** Giden bağlantıyı arka planda kurar. migration=true: canlı eski oturum varken (otomatik değişim) — hata geri çekilmeyi/uyarıyı etkilemez. */
+    private void startConnect(final GizliStore.Contact kk, final boolean migration) {
+        if (!connecting.add(kk.id)) return;
+        if (!migration) emit("presence", j("cid", kk.id, "online", false, "connecting", true));
+        new Thread(() -> {
+            try { dlog("connect start mig=" + migration); connect(kk); }
+            catch (Exception e) {
+                dlog("connect fail " + e.getClass().getSimpleName() + ": " + e.getMessage());
+                if (e instanceof DialAborted) { synchronized (backoff) { nextTry.put(kk.id, 0L); } wake(); return; } // ağ döndü: hemen yeniden dene
+                if (migration) return;
+                int cls = e instanceof SocksError ? GizliRetry.classify(((SocksError) e).code) : (e instanceof SecurityException ? GizliRetry.E_SECURITY : GizliRetry.E_NETWORK);
+                boolean urgent = openChats.contains(kk.id) || call.wants(kk.id);
+                synchronized (backoff) {
+                    Integer a = backoff.get(kk.id); int at = a == null ? 0 : a;
+                    long d = GizliRetry.delay(at, cls, urgent, rnd);
+                    backoff.put(kk.id, at + 1); nextTry.put(kk.id, System.currentTimeMillis() + d);
+                    lastErr.put(kk.id, e instanceof SocksError ? e.getMessage() : (e instanceof SecurityException ? "Güvenlik hatası: " + e.getMessage() : "Bağlanılamadı: karşı taraf çevrimdışı olabilir."));
+                    dlog("retry in " + d + "ms cls=" + cls + " attempt=" + at);
+                }
+                if (!online(kk.id)) emit("presence", j("cid", kk.id, "online", false, "connecting", false, "error", lastError(kk.id), "retry", nextTryIn(kk.id)));
+            } finally { connecting.remove(kk.id); }
+        }, "gz-out").start();
+    }
+
     // ---------- zamanlayıcı ----------
     private final Object wakeLock = new Object();
     void wake() { synchronized (wakeLock) { wakeLock.notifyAll(); } }
+    /** SOCKS yalıtım kullanıcı adı: kişi + dönem → her dönemde yeni buluşma devresi. */
+    static String socksUser(long cid, int ep) { return "gz" + cid + "e" + ep; }
 
     private void loop() {
         long lastExpire = 0, lastPing = 0;
@@ -559,17 +750,27 @@ final class GizliNet {
                 GizliTor t = tor();
                 if (t.ready && t.onionId != null) {
                     int rm = rotateMin();
-                    if (rm > 0 && now - lastRotate > rm * 60000L && call.activeCid() < 0) rotate(false);
+                    if (rm > 0 && now - lastRotate > rm * 60000L && call.activeCid() < 0) autoRotate();
                     for (GizliStore.Contact k : st().contacts()) {
                         if ("blocked".equals(k.state)) continue;
                         boolean want = openChats.contains(k.id) || k.pendAccept || k.pendTtl || call.wants(k.id)
                                 || (!"in".equals(k.state) && st().hasPending(k.id));
                         boolean active = openChats.contains(k.id) || call.activeCid() == k.id;
+                        boolean inCall = call.activeCid() == k.id;
                         for (Session x : sessions(k.id)) {
-                            // Etkin sohbet/aramada 15 sn'de bir ping gider → 60 sn yanıtsız oturum ölüdür; aksi halde 100 sn
+                            // v1.5.1: gönderimden 6 sn sonra yanıt yoksa yokla; yoklamaya 12 sn (aramada 20, dosyada 45) yanıt yoksa ölü → hemen yeniden bağlan
+                            int lv = GizliRetry.liveness(now, x.awaitSince, x.probeAt, x.lastRx, x.bulk > 0, inCall);
+                            if (lv == GizliRetry.L_PROBE) { try { x.probe(); } catch (Exception e) { x.close(); } }
+                            else if (lv == GizliRetry.L_DEAD) {
+                                dlog("dead (no reply) closed out=" + x.outgoing + " waited=" + (now - x.awaitSince));
+                                x.close(); synchronized (backoff) { backoff.remove(k.id); nextTry.put(k.id, 0L); }
+                                continue;
+                            }
+                            // Yedek kural (v1.5.0): etkin sohbet/aramada 60 sn, aksi halde 100 sn hiç çerçeve yoksa ölü
                             long lim = active ? 60000 : 100000;
                             if (now - x.lastRx > lim && now - x.started > lim) { dlog("dead session closed"); x.close(); }
                         }
+                        if (migrateStep(k, now)) continue;
                         Session s = session(k.id);
                         if (s != null) {
                             boolean idle = !want && call.activeCid() != k.id && now - Math.max(s.lastRx, s.lastTx) > 180000;
@@ -579,32 +780,20 @@ final class GizliNet {
                         if (!want || connecting.contains(k.id)) continue;
                         Long nt; synchronized (backoff) { nt = nextTry.get(k.id); }
                         if (nt != null && now < nt) continue;
-                        final GizliStore.Contact kk = k; connecting.add(k.id); emit("presence", j("cid", k.id, "online", false, "connecting", true));
-                        new Thread(() -> {
-                            try { dlog("connect start"); connect(kk); dlog("connect ok"); }
-                            catch (Exception e) { dlog("connect fail " + e.getClass().getSimpleName() + ": " + e.getMessage());
-                                synchronized (backoff) {
-                                    long b = backoff.containsKey(kk.id) ? Math.min(300000, backoff.get(kk.id) * 2) : 15000;
-                                    if (openChats.contains(kk.id) || call.wants(kk.id)) b = Math.min(b, 30000); // açık sohbette daha sık dene
-                                    backoff.put(kk.id, b); nextTry.put(kk.id, System.currentTimeMillis() + b);
-                                    lastErr.put(kk.id, e instanceof SocksError ? e.getMessage() : (e instanceof SecurityException ? "Güvenlik hatası: " + e.getMessage() : "Bağlanılamadı: karşı taraf çevrimdışı olabilir."));
-                                }
-                                emit("presence", j("cid", kk.id, "online", false, "connecting", false, "error", lastError(kk.id), "retry", nextTryIn(kk.id)));
-                            } finally { connecting.remove(kk.id); }
-                        }, "gz-out").start();
+                        startConnect(k, false);
                     }
                     if (now - lastPing > 15000) {
                         lastPing = now;
                         Set<Long> pc = new HashSet<>(openChats); if (call.activeCid() >= 0) pc.add(call.activeCid());
-                        for (Long c : pc) for (Session s : sessions(c)) try { s.sendJ(T_PING, j("t", now)); } catch (Exception e) { s.close(); }
+                        for (Long c : pc) for (Session s : sessions(c)) try { if (s.probeAt <= s.lastRx || s.probeAt == 0) s.probe(); } catch (Exception e) { s.close(); }
                     }
                 }
-                synchronized (wakeLock) { wakeLock.wait(3000); }
+                synchronized (wakeLock) { wakeLock.wait(2000); }
             } catch (InterruptedException e) { break; } catch (Exception ignored) {}
         }
     }
 
-    void ping(long cid) { Session s = session(cid); if (s != null) try { s.sendJ(T_PING, j("t", System.currentTimeMillis())); } catch (Exception e) { s.close(); } }
+    void ping(long cid) { Session s = session(cid); if (s != null) try { s.probe(); } catch (Exception e) { s.close(); } }
 
     // ---------- bildirim (içerik/gönderen gösterilmez) ----------
     void notifyUser(String title, boolean call) {

@@ -87,6 +87,8 @@ public class GizliActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(false); s.setAllowFileAccess(true);
         s.setSaveFormData(false); s.setCacheMode(WebSettings.LOAD_NO_CACHE); s.setBlockNetworkLoads(true);
+        // Yalnız emülatör test derlemesinde (-PgzTestShots → GZ_SECURE=false) uzaktan WebView hata ayıklama; sürüm derlemesinde asla açılmaz
+        if (!BuildConfig.GZ_SECURE) WebView.setWebContentsDebuggingEnabled(true);
         web.addJavascriptInterface(new Bridge(), "GizliNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
@@ -105,6 +107,8 @@ public class GizliActivity extends Activity {
         if (st != null && GizliStore.prefs(this).getBoolean("online", false) && !GizliService.isRunning()) {
             try { GizliService.start(this); } catch (Exception ignored) {}
         }
+        // v1.5.1: ön plana gelince bekleme sürelerini sıfırla ve kişilerin onion tanımlarını önceden indir
+        if (st != null && allowed()) GizliNet.get(this).onForeground();
         js("__gzResume");
     }
     @Override protected void onPause() {
@@ -325,6 +329,7 @@ public class GizliActivity extends Activity {
         @JavascriptInterface public void scanQr(boolean camera) {
             ui.post(() -> {
                 try {
+                    if (camera && SecureZone.on(GizliActivity.this)) { toast("Hassas bölge modunda kamera kapalı; QR görselini galeriden seçebilir ya da kimliği yapıştırabilirsiniz."); return; }
                     if (camera) {
                         File d = new File(getCacheDir(), "gizli"); d.mkdirs(); File f = new File(d, "qr.jpg"); f.delete();
                         Uri u = FileProvider.getUriForFile(GizliActivity.this, "com.ahmet.emirerituran.files", f);
@@ -355,6 +360,19 @@ public class GizliActivity extends Activity {
                     startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
                 } catch (Exception e) { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
             });
+        }
+        /** v1.5.1: ana ekran açıldığında onion tanımlarını önceden indir (kişi başına 5 dk'da bir). */
+        @JavascriptInterface public void prefetch() { if (allowed()) net().prefetch("home"); }
+        /** v1.5.1: çevrimiçi olurken pil optimizasyonu açıksa bir kez sor (7 günde bir). true → arayüz soruyu gösterir. */
+        @JavascriptInterface public boolean battAsk() {
+            try {
+                if (((PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName())) return false;
+                android.content.SharedPreferences p = GizliStore.prefs(GizliActivity.this);
+                long last = p.getLong("battAskedAt", 0), now = System.currentTimeMillis();
+                if (now - last < 7L * 86400000L) return false;
+                p.edit().putLong("battAskedAt", now).apply();
+                return true;
+            } catch (Exception e) { return false; }
         }
         @JavascriptInterface public void toast(String t) { GizliActivity.this.toast(t); }
         @JavascriptInterface public void close() { ui.post(GizliActivity.this::finish); }
@@ -387,8 +405,13 @@ public class GizliActivity extends Activity {
         unlocked = false;
         if (web != null) web.clearCache(true);
         cleanOpenDir();
-        toast("Gizli Hat verileri kalıcı olarak silindi.");
+        toast("Gizli Hat verileri kalıcı olarak silindi. Uygulama kapatılıyor.");
         js("__gzWiped");
+        // v1.5.1: Tor veri klasörü (guard durumu/önbellek) de silinir; Tor durdurulur ve süreç kapatılır (bellekte iz kalmaz, yeni kimlik eski guard'larla ilişkilendirilmez)
+        new Thread(() -> {
+            GizliTor.wipeData(getApplicationContext());
+            ui.post(() -> { try { finishAffinity(); } catch (Exception ignored) {} android.os.Process.killProcess(android.os.Process.myPid()); });
+        }, "gz-wipe-tor").start();
     }
 
     private void cleanOpenDir() { GizliStore.deleteTree(new File(getCacheDir(), "gizli/open")); }

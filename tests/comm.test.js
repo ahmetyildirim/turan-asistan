@@ -37,8 +37,9 @@ eq('whatsapptan ASCII', P('Mehmete whatsapptan geliyorum yaz'), { type: 'msg', w
 eq('bana söyle değil', C.parse('bana hava durumunu söyle'), null);
 eq('not al değil', C.parse('Fatura ödemesi kontrolü tamamlandı'), null);
 // X ve arşiv
-eq('Twitter\'ı özetle', P("Twitter'ı özetle"), { type: 'x', who: undefined, body: undefined, channel: undefined });
-eq('zaman tünelini özetle', C.parse('zaman tünelini özetle').type, 'x');
+// v1.5.1: X (Twitter) özeti kaldırıldı — artık iletişim komutu değil
+eq('Twitter\'ı özetle → yok', C.parse("Twitter'ı özetle"), null);
+eq('zaman tünelini özetle → yok', C.parse('zaman tünelini özetle'), null);
 eq('arşive sor', C.parse('Arşive sor: sözleşme ne zaman bitiyor'), { type: 'archive', bot: '', q: 'sözleşme ne zaman bitiyor' });
 eq('bot adıyla', C.parse('Hukuk botuna sor: ihtar süresi kaç gün'), { type: 'archive', bot: 'Hukuk', q: 'ihtar süresi kaç gün' });
 // Ad adayları ve eşleştirme

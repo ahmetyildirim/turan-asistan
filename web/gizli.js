@@ -94,6 +94,7 @@
     $('onlineBtn').textContent = on ? 'Çevrimdışı ol' : 'Çevrimiçi ol';
     $('onlineBtn').className = on ? '' : 'primary';
     var bar = $('torBar'); bar.classList.toggle('hidden', !on || t.published);
+    $('battBadge').classList.toggle('hidden', !(on && S.st && S.st.settings && S.st.settings.battery === false));
     bar.firstChild.style.width = (t.ready ? 95 : Math.min(90, t.progress || 3)) + '%';
     if (S.view === 'vChat') chatBanner();
   }
@@ -101,6 +102,14 @@
     var on = !(S.st && S.st.online);
     G.online(on); S.st.online = on; renderTor(on ? { phase: 'Tor başlatılıyor', progress: 1 } : {}, on);
     if (on) toast('Tor başlatılıyor. Gizli Hat çevrimiçiyken bildirim çubuğunda bir simge görünür.');
+    // v1.5.1: pil optimizasyonu açıksa (7 günde bir) muafiyet iste — Doze, Tor bağlantısını arka planda keser
+    if (on && G.battAsk && G.battAsk()) setTimeout(function () {
+      sheet('Pil optimizasyonu', [
+        { html: '<p class="small">Android pil optimizasyonu Gizli Hat\'ı arka planda uyutabilir: Tor bağlantısı kopar, mesajlar ve onaylar gecikir. Kesintisiz çalışması için Gizli Hat\'ı pil optimizasyonundan <b>muaf tutun</b>.</p><p class="small muted">Bu ayar yalnızca bu uygulamanın arka planda ağ kullanmasına izin verir; hiçbir veri paylaşılmaz.</p>' },
+        { label: 'Muaf tut', cls: 'primary', fn: function () { G.battery(); } },
+        { label: 'Şimdi değil' }
+      ]);
+    }, 600);
   };
 
   // ---------- ana ekran ----------
@@ -108,6 +117,7 @@
     if (!S.st || !S.st.id) return;
     $('myId').textContent = S.st.id; $('myFp').textContent = 'Parmak izi: ' + S.st.fp;
     var list = J(G.contacts(), []); var box = $('contactList'); box.innerHTML = '';
+    if (G.prefetch && S.st.online && Date.now() - (S.lastPrefetch || 0) > 60000) { S.lastPrefetch = Date.now(); G.prefetch(); }
     $('noContacts').classList.toggle('hidden', list.length > 0);
     list.sort(function (a, b) { return (b.state === 'in') - (a.state === 'in') || b.last - a.last; });
     list.forEach(function (c) {
