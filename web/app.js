@@ -241,7 +241,12 @@
   }
 
   function find(id) { return state.items.filter(function (i) { return i.id === id; })[0]; }
-  function revert(before) { refresh(); var cur = find(before.id); if (cur) Object.assign(cur, before); else state.items.push(before); save(); render(); }
+  // Geri al: görevi anlık görüntüsüne birebir döndürür (sonradan eklenen alanlar — ör. prio, imp — da silinir)
+  function revert(before) {
+    refresh(); var cur = find(before.id);
+    if (cur) { Object.keys(cur).forEach(function (k) { if (!(k in before)) delete cur[k]; }); Object.assign(cur, before); } else state.items.push(before);
+    save(); render();
+  }
   function onListClick(e) {
     var chip = e.target.closest('.chip'); if (chip) { chipMenu(chip.dataset.att, chip.dataset.owner); return; }
     var btn = e.target.closest('button[data-act]'); if (!btn) return;
