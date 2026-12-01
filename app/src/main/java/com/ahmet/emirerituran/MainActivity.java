@@ -74,8 +74,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         if (b != null) { pickTarget = b.getString("pickTarget", "new"); cameraPath = b.getString("cameraPath"); archTarget = b.getLong("archTarget", 0); listenTag = b.getString("listenTag", ""); }
         current = new WeakReference<>(this);
-        tts = new TuranTts(this);
-        tts.preload(null, null);
+        tts = new TuranTts(this);   // v1.5.4: motor açılışta yüklenmez (kilit ekranından önce ağır/yerel iş yok)
         Store.ensureChannel(this);
         XWipe.beforeWebView(this);   // v1.5.1: X özelliği kaldırıldı; kalan X oturum/önbellek verisi bir kez silinir
         web = new WebView(this);
@@ -119,6 +118,8 @@ public class MainActivity extends Activity {
                 pageReady = true;
                 if (pendingView != null) { route(pendingView); pendingView = null; }
                 ui.postDelayed(() -> Updater.autoCheck(MainActivity.this), 4000);
+                // Ses motorunu arka planda, açılıştan sonra ısıt; hata uygulamayı asla kapatmaz.
+                ui.postDelayed(() -> { try { if (tts != null && !locked) tts.preload(null, null); } catch (Throwable ignored) {} }, 8000);
                 for (String code : pendingJs) web.evaluateJavascript(code, null);
                 pendingJs.clear();
             }

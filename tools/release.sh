@@ -49,6 +49,14 @@ for f in "$OUT/turan-asistan-$V.apk" "$OUT/turan-asistan-$V-arm64.apk"; do
   # Çıktı önce değişkene alınır: "| grep -q" erken çıkınca pipefail altında SIGPIPE yanlış hata veriyordu
   BADGE=$("$BT/aapt" dump badging "$f"); grep -q "versionCode='$VC' versionName='$V'" <<<"$BADGE" || { echo "Sürüm tutmuyor: $f"; exit 1; }
   SIGN=$("$BT/apksigner" verify --print-certs "$f"); grep -q "$CERT" <<<"$SIGN" || { echo "Sertifika tutmuyor: $f"; exit 1; }
+  # v1.5.4: R8 yerel ses sınıflarını yeniden adlandırırsa uygulama açılışta SIGABRT ile kapanır (1.5.3 arm64).
+  python3 - "$f" <<'PYX' || { echo "R8 ses sınıflarını bozmuş: $f"; exit 1; }
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1]); dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/onnx/OfflineTtsVitsModelConfig;", b"Lorg/vosk/Model;", b"Lcom/sun/jna/Native;"]
+miss = [n.decode() for n in need if n not in dex]
+sys.exit("eksik: " + ", ".join(miss) if miss else 0)
+PYX
   echo "TAMAM $(stat -c %s "$f") bayt  $f"
 done
 [ "${DESKTOP:-1}" = 0 ] || tools/build-desktop.sh "$V"
