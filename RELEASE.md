@@ -7,7 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.4 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.4-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.4/turan-asistan-1.5.4-arm64.apk) |
+| v1.5.5 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.5-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.5/turan-asistan-1.5.5-arm64.apk) |
+| v1.5.5 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.5.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.5/turan-asistan-1.5.5.apk) |
+| v1.5.5 Linux AppImage (x86_64, manifeste GİRMEZ) | `13il3Ylbd3cIAjCoKrz7a-2iAsyLhOosa` |
+| v1.5.4 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.4-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.4/turan-asistan-1.5.4-arm64.apk) |
 | v1.5.4 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.4.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.4/turan-asistan-1.5.4.apk) |
 | v1.5.4 Linux AppImage (x86_64, manifeste GİRMEZ) | `14ZloBFeke2ZZ23A6eG9eJjrqSCFDCV1A` |
 | v1.5.3 (çekildi: arm64 açılış çökmesi, TUR-9) arm64 / tam APK | GitHub release v1.5.3 / AppImage `17OLIRB4ANONKWi41yaqtftaAeUHfD7Wd` |
@@ -81,3 +84,7 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 ## 1.5.4 notu (TUR-9)
 - 1.5.3 arm64 APK'sı `-Pslim` (R8) ile derlendiğinde sherpa-onnx sınıfları yeniden adlandırıldı; yerel kod `OfflineTtsModelConfig`'i bulamayıp açılışta SIGABRT verdi. Tam APK etkilenmedi.
 - `proguard-rules.pro` sherpa-onnx/Vosk/JNA'yı korur; `tools/release.sh` bu sınıflar APK'da yoksa sürüm çıkarmaz. `-Pslim` derlemeyi öykünücüde (`-Pemu -Pslim`) denemeden yayınlama.
+
+## 1.5.5 notu (TUR-10)
+- 1.5.4’te uyanma sözcüğü servisi uygulama yeniden açılınca veya süreç öldükten sonra kendiliğinden kurulmuyordu; `MainActivity.onResume` artık `WakeWordService.sync()` çağırır.
+- Uyanma izni `REQ_WAKEMIC` ile istenir; verildiğinde uygulama içi dinleme başlamaz, “uygulama dinliyor” takılmaz.
