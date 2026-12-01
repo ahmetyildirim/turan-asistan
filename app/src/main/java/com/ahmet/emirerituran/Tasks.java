@@ -111,6 +111,7 @@ final class Tasks {
                 n.put("due", next); n.put("rec", rec); n.put("series", it.optString("series", "").isEmpty() ? it.optString("id") : it.optString("series"));
                 if (rd > 0) n.put("recDay", rd);
                 if (!it.optString("prio", "").isEmpty()) n.put("prio", it.optString("prio"));
+                if (it.opt("imp") instanceof Boolean) n.put("imp", it.getBoolean("imp")); // v1.5.2 Önemli işareti seride korunur
                 if (!it.optString("detail", "").isEmpty()) n.put("detail", it.optString("detail"));
                 String ra = it.optString("remindAt", "");
                 if (!ra.isEmpty() && !"null".equals(ra)) {

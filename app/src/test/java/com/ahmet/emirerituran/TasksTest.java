@@ -49,8 +49,8 @@ public class TasksTest {
             assertEquals(c.getString("name"), exp.length(), made.size());
             for (int i = 0; i < exp.length(); i++) {
                 JSONObject e = exp.getJSONObject(i), g = made.get(i);
-                for (String key : new String[]{"due", "series", "rec", "prio", "detail", "remindAt"})
-                    if (e.has(key)) assertEquals(c.getString("name") + " " + key, e.getString(key), g.getString(key));
+                for (String key : new String[]{"due", "series", "rec", "prio", "imp", "detail", "remindAt"})
+                    if (e.has(key)) assertEquals(c.getString("name") + " " + key, String.valueOf(e.get(key)), String.valueOf(g.opt(key)));
                 if (e.has("recDay")) assertEquals(e.getInt("recDay"), g.getInt("recDay"));
                 assertEquals("open", g.getString("status"));
             }

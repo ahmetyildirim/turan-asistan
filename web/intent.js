@@ -211,12 +211,13 @@
 
   /**
    * raw → { intent, slots, confidence, localOnly, text }
-   * intent: gizli_open | task_add | task_close | note | list | remind | remind_notime | setting | research | weekly | help | ask_task | unknown | none
+   * intent: gizli_open | task_add | task_close | note | list | remind | remind_notime | setting | research | weekly | help | ask_task | report | matrix | unknown | none
+   * v1.5.2 matrix: { show: true|false } — yalnız cihazda (localOnly; buluta gönderilmez, hassas bölgede de çalışır)
    */
   function parse(raw, opts) {
     opts = opts || {};
     var t = clean(raw), l = lower(t), m;
-    var R = function (intent, slots, conf) { return { intent: intent, slots: slots || {}, confidence: conf == null ? 0.95 : conf, localOnly: intent === 'gizli_open', text: t }; };
+    var R = function (intent, slots, conf) { return { intent: intent, slots: slots || {}, confidence: conf == null ? 0.95 : conf, localOnly: intent === 'gizli_open' || intent === 'matrix', text: t }; };
     if (!t) return R('none', null, 1);
     // Gizli Hat: hiçbir zaman bulut/çözümleme yok; yalnızca ekranı aç (mesaj içeriği sesle alınmaz)
     if (/gizli\s*hat/.test(l) || /\bonion\b|\.onion|0x[0-9a-f]{20,}/.test(l)) return R('gizli_open', null, 1);
@@ -226,6 +227,11 @@
     if (/(tekmil|durum|görev) raporu|raporu? (çıkar|hazırla|paylaş|oluştur)|pdf (rapor|tekmil)|tekmil (pdf|çıkar)/.test(l) && !/(kaydet|ekle|hatırlat)$/.test(l))
       return R('report', { range: /hafta/.test(l) ? 'week' : 'today' });
     if (/haftalık özet|haftayı özetle|haftanın özeti/.test(l)) return R('weekly');
+    // v1.5.2 Acil/Önemli (Eisenhower) matrisi görünümü
+    var fm = fold(l);
+    if (/matris|eisenhower|aysenhover|acil\s*(ve\s*|\/\s*)?onemli\s*(tablo|gorunum|ekran|liste)/.test(fm) && !/(kaydet|ekle|hatirlat)$/.test(fm))
+      return R('matrix', { show: !/(kapat|gizle|kaldir)/.test(fm) });
+    if (/^(listeye don|liste gorunumu(ne)?( don| gec)?|listeye gec)\b/.test(fm)) return R('matrix', { show: false });
     // listele / oku
     if (/^(arz et|arz ver|arz|tekmil ver|tekmil|listeyi oku|neler var|ne var|ne kaldı|işleri oku|görevleri oku)\b/.test(l) ||
       /(görev|iş|konu)(ler)?(im)?(i|leri)?\s+(listele|oku|say|göster|neler)|^(listele|oku|say)\b|(listele|oku)$|(neler|ne) (var|kaldı)\??$/.test(l)) {
@@ -238,6 +244,10 @@
     if (/\s(nedir|kimdir|ne demek|ne demektir|nerededir|nerede|nasıl yapılır|nasıl alınır|ne zaman)\??$/i.test(l) || /\?$/.test(l)) return R('research', { q: t.replace(/\?$/, '') });
     // hatırlatıcı
     var acil = /(^|\s)acil(en)?(\s|$)/.test(l);
+    // v1.5.2: "önemli olarak …" / baştaki "(acil ve) önemli …" → Önemli işareti (metin ortasındaki "önemli" sözcüğü metinde kalır)
+    var reImp = /^(?:acil\s+ve\s+)?önemli\s+(?:olarak\s+)?|(^|\s)önemli\s+olarak(?=\s|$)/i;
+    var imp = reImp.test(t);
+    if (imp) { if (/^acil\s+ve\s+/i.test(t)) acil = true; t = t.replace(reImp, ' ').trim(); l = lower(t); }
     if (/hatırlat|hatırlatıcı|alarm kur|uyar beni|unutmayayım/.test(l)) {
       var body = t.replace(/\s*(bana\s+)?(?:hatırlatıcı(?:\s+(?:kur|ekle))?|hatırlat(?:ır mısın|ır mısınız|ma kur|ma ekle|ma)?|hatırlatın|alarm kur|uyar beni|unutmayayım)\s*/i, ' ').replace(/(^|\s)acil(\s+olarak)?(?=\s|$)/i, ' ').trim();
       var w = parseWhen(body, opts.now);
@@ -267,7 +277,7 @@
     if ((m = tA.match(addHead)) || (m = tA.match(addHead2)) || (m = tA.match(addTail))) {
       var body2 = squash(m[1]).replace(/(^|\s)acil(\s+olarak)?(?=\s|$)/i, ' ').trim();
       if (!body2) return R('ask_task', { kind: 'task' }, 0.9);
-      var ts = taskSlots(body2, acil, opts); if (dTail && !ts.detail) ts.detail = cap(dTail);
+      var ts = taskSlots(body2, acil, opts); if (dTail && !ts.detail) ts.detail = cap(dTail); if (imp) ts.imp = true;
       return R('task_add', ts);
     }
     // sınıflandırıcıya danış (kural tutmadıysa)

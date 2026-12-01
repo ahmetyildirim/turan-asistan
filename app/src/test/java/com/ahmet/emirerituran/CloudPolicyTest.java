@@ -117,4 +117,23 @@ public class CloudPolicyTest {
         return new JSONObject().put("id", "c" + name).put("type", "function")
                 .put("function", new JSONObject().put("name", name).put("arguments", args.toString()));
     }
+
+    /** v1.5.2: Acil/Önemli matrisi yalnız cihazdadır — "imp" işareti ve görünüm ayarı bulut bağlamına girmez, bulut aracıyla açılamaz. */
+    @org.junit.Test public void matrixDataNeverInCloudContext() throws Exception {
+        org.json.JSONObject raw = new org.json.JSONObject()
+                .put("tasks", new org.json.JSONArray()
+                        .put(new org.json.JSONObject().put("id", "m1").put("text", "Bütçe planı").put("status", "open").put("imp", true).put("due", "2026-12-20"))
+                        .put(new org.json.JSONObject().put("id", "m2").put("text", "Evrak").put("status", "open").put("imp", false).put("prio", "acil")))
+                .put("settings", new org.json.JSONObject().put("taskView", "matrix").put("theme", "dark"));
+        String c = CloudPolicy.buildContext(raw).toString();
+        org.junit.Assert.assertFalse("imp buluta gitmemeli", c.contains("imp"));
+        org.junit.Assert.assertFalse("görünüm ayarı buluta gitmemeli", c.contains("taskView") || c.contains("matrix"));
+        org.junit.Assert.assertTrue("izinli alanlar yine gider", c.contains("Bütçe planı") && c.contains("dark"));
+        for (String t : CloudPolicy.TOOLS) org.junit.Assert.assertFalse("bulut aracı matrise dokunamaz: " + t, t.toLowerCase().contains("matri") || t.toLowerCase().contains("quad") || t.contains("imp"));
+        org.junit.Assert.assertFalse(CloudPolicy.SETTING_KEYS.contains("taskView"));
+        java.util.List<String> rej = new java.util.ArrayList<>();
+        java.util.List<CloudPolicy.Action> ok = CloudPolicy.validate(new org.json.JSONArray().put(new org.json.JSONObject().put("type", "function")
+                .put("function", new org.json.JSONObject().put("name", "change_setting").put("arguments", "{\"key\":\"taskView\",\"value\":\"matrix\"}"))), rej);
+        org.junit.Assert.assertTrue("bulut matris görünümünü değiştiremez", ok.isEmpty() && !rej.isEmpty());
+    }
 }

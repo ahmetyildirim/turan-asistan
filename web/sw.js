@@ -1,6 +1,6 @@
 /* Turan Asistan – service worker */
 importScripts('sched.js');
-var VERSION = 'eet-v10';
+var VERSION = 'eet-v11';
 var SHELL = ['./', './index.html', './style.css', './app.js', './intent.js', './tasks.js', './sched.js', './comm.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 var DATA_CACHE = 'eet-data';

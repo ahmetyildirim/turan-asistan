@@ -112,5 +112,16 @@ eq('tekmil ver hâlâ arz', I('tekmil ver'), 'list');
 // --- Tanınmayan istek → unknown (bulut açıksa buluta, değilse not) ---
 eq('serbest istek → unknown', I('bu hafta neye öncelik vermeliyim sence'), 'unknown');
 
+// --- v1.5.2 Acil/Önemli matrisi (yalnız cihazda: localOnly)
+[['matrisi göster', true], ['Turan, matrisi göster', true], ['eisenhower matrisi', true], ['acil önemli tablosu', true], ['Turan matrisi aç', true],
+ ['matrisi kapat', false], ['listeye dön', false], ['liste görünümüne dön', false]].forEach(([s, show]) => {
+  const q = P(s); eq('matrix: ' + s, [q.intent, q.slots.show, q.localOnly], ['matrix', show, true]);
+});
+p = P('önemli olarak bütçe planı görevini ekle'); eq('önemli olarak → imp', [p.intent, p.slots.text, p.slots.imp, p.slots.acil], ['task_add', 'Bütçe planı', true, false]);
+p = P('acil ve önemli jeneratör bakımı görevini ekle'); eq('acil ve önemli → both', [p.slots.text, p.slots.imp, p.slots.acil], ['Jeneratör bakımı', true, true]);
+p = P('önemli olarak yarın rapor görevi ekle'); eq('önemli + tarih', [p.slots.text, p.slots.imp, p.slots.due], ['Rapor', true, '2026-12-02']);
+p = P('toplantının önemli noktalarını not al'); eq('ortadaki önemli sözcüğü metinde kalır', [p.intent, p.slots.text, p.slots.imp], ['note', 'Toplantının önemli noktalarını', undefined]);
+p = P('acil olarak jeneratör bakımı görevini ekle'); eq('acil tek başına imp vermez', [p.slots.acil, p.slots.imp], [true, undefined]);
+eq('matris ekleme komutunu yutmaz', I('matris konusu görevini ekle'), 'task_add');
 console.log(`\n${n - fail}/${n} geçti`);
 process.exit(fail ? 1 : 0);

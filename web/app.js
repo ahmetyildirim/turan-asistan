@@ -126,6 +126,7 @@
   function badges(i) {
     var h = '';
     if (i.prio === 'acil') h += '<span class="tag acil">ACİL</span>';
+    if (i.imp === true) h += '<span class="tag imp">⭐ Önemli</span>';
     var d = Sched.dueInfo(i);
     var rk = d && window.TuranTasks ? TuranTasks.rank(i, Sched.ymd(Sched.istParts())) : 9;
     if (d) h += '<span class="tag ' + (d.over ? 'over' : d.today ? 'today' : rk === 2 ? 'soon' : 'due') + '">📅 ' + (d.over ? 'Süresi geçti: ' : d.today ? 'Bugün: ' : rk === 2 ? 'Yaklaşıyor: ' : 'Son: ') + esc(d.text) + '</span>';
@@ -161,8 +162,62 @@
         '<div class="d">Eklendi: ' + Sched.fmtDate(i.created) + (i.closed ? ' · Kapandı: ' + Sched.fmtDate(i.closed) : '') + '</div>' + chipsHTML(i.att, i.id) +
         '<div class="b"><button data-act="restore">↩ Geri yükle</button><button class="edit" data-act="delete" aria-label="Kalıcı sil">🗑</button></div></li>';
     }).join('');
+    renderMatrix(open);
     renderPending();
     renderNext();
+  }
+  // ---------- v1.5.2 Acil/Önemli (Eisenhower) matrisi — yalnız cihazda; buluta gönderilmez ----------
+  function taskView() { return (state.settings && state.settings.taskView) === 'matrix' && window.TuranTasks ? 'matrix' : 'list'; }
+  function todayYmd() { return Sched.ymd(Sched.istParts()); }
+  function renderMatrix(open) {
+    var mx = taskView() === 'matrix';
+    $('openList').classList.toggle('hidden', mx); $('matrix').classList.toggle('hidden', !mx); $('matrixNote').classList.toggle('hidden', !mx);
+    [].forEach.call($('viewSeg').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.dataset.v === (mx ? 'matrix' : 'list')); b.setAttribute('aria-selected', b.dataset.v === (mx ? 'matrix' : 'list')); });
+    if (!mx) { $('matrix').innerHTML = ''; return; }
+    var today = todayYmd(), M = TuranTasks.matrix(open, today);
+    $('matrix').innerHTML = [1, 2, 3, 4].map(function (q) {
+      var Q = TuranTasks.QUADS[q];
+      return '<div class="quad q' + q + '" data-q="' + q + '"><div class="qh"><b>' + q + ') ' + esc(Q.label) + ' — ' + esc(Q.cmd) + '</b><span class="pill">' + M[q].length + '</span></div>' +
+        '<div class="qs">' + esc(Q.hint) + '</div><ul>' + (M[q].length ? M[q].map(function (i) {
+          var d = Sched.dueInfo(i), sub = [];
+          if (i.prio === 'acil') sub.push('Acil'); if (d) sub.push((d.over ? 'Süresi geçti ' : d.today ? 'Bugün ' : '') + d.text); if (i.imp === true) sub.push('⭐');
+          return '<li class="mi" draggable="true" data-id="' + esc(i.id) + '"><button type="button" class="mt" data-act="open">' + esc(i.text) + (sub.length ? '<small>' + esc(sub.join(' · ')) + '</small>' : '') + '</button>' +
+            '<button type="button" class="mv" data-act="move" aria-label="Kadran değiştir">⇄</button></li>';
+        }).join('') : '<li class="qe">Boş</li>') + '</ul></div>';
+    }).join('');
+  }
+  function setTaskView(v) { state.settings.taskView = v === 'matrix' ? 'matrix' : 'list'; save(); render(); }
+  $('viewSeg').onclick = function (e) { var b = e.target.closest('button[data-v]'); if (b) { refresh(); setTaskView(b.dataset.v); } };
+  function moveTask(id, q) {
+    refresh(); var x = find(id); if (!x || x.status !== 'open') { render(); return; }
+    var before = clone(x), Q = TuranTasks.QUADS[q], r = TuranTasks.moveTo(x, q, todayYmd());
+    if (JSON.stringify(before) === JSON.stringify(x)) { toast('Komutanım, görev zaten bu kadranda.'); return; }
+    save(); render();
+    toast(r.ok ? 'Emredersiniz komutanım: “' + x.text + '” → ' + q + ') ' + Q.label + ' — ' + Q.cmd + '.'
+      : 'Komutanım, son tarihi ' + (x.due < todayYmd() ? 'geçmiş' : 'yakın') + ' olduğu için acil sayılıyor (' + TuranTasks.QUADS[r.quad].label + '). Son tarihi değiştirmek için göreve dokunun.',
+      function () { revert(before); });
+  }
+  $('matrix').onclick = function (e) {
+    var b = e.target.closest('button[data-act]'); if (!b) return;
+    refresh(); var li = b.closest('.mi'), it = li && find(li.dataset.id); if (!it) { render(); return; }
+    if (b.dataset.act === 'open') { startEdit(it); return; }
+    var cur = TuranTasks.quadrant(it, todayYmd());
+    sheet('Kadran değiştir: ' + it.text, [1, 2, 3, 4].map(function (q) {
+      var Q = TuranTasks.QUADS[q];
+      return { label: (q === cur ? '✓ ' : '') + q + ') ' + Q.label + ' — ' + Q.cmd, fn: function () { moveTask(it.id, q); } };
+    }));
+  };
+  // Masaüstü (fare): sürükle-bırak ile kadran değiştir
+  $('matrix').addEventListener('dragstart', function (e) { var li = e.target.closest && e.target.closest('.mi'); if (li) { e.dataTransfer.setData('text/plain', li.dataset.id); e.dataTransfer.effectAllowed = 'move'; } });
+  $('matrix').addEventListener('dragover', function (e) { var q = e.target.closest && e.target.closest('.quad'); if (q) { e.preventDefault(); [].forEach.call(this.querySelectorAll('.quad'), function (x) { x.classList.toggle('over', x === q); }); } });
+  $('matrix').addEventListener('dragleave', function (e) { if (!this.contains(e.relatedTarget)) [].forEach.call(this.querySelectorAll('.quad'), function (x) { x.classList.remove('over'); }); });
+  $('matrix').addEventListener('drop', function (e) {
+    var q = e.target.closest && e.target.closest('.quad'); [].forEach.call(this.querySelectorAll('.quad'), function (x) { x.classList.remove('over'); });
+    if (!q) return; e.preventDefault(); var id = e.dataTransfer.getData('text/plain'); if (id) moveTask(id, +q.dataset.q);
+  });
+  function matrixSummary() {
+    var M = TuranTasks.matrix(state.items, todayYmd());
+    return [1, 2, 3, 4].map(function (q) { return TuranTasks.QUADS[q].cmd.split(' / ')[0] + ' ' + M[q].length; }).join(', ');
   }
   function attIcon(m) { return /^image\//.test(m) ? '🖼️' : /pdf/.test(m) ? '📕' : /word|docx/.test(m) ? '📘' : /^text\//.test(m) ? '📄' : '📎'; }
   function chipsHTML(ids, owner) {
@@ -232,6 +287,7 @@
     editing = it.id; $('editInput').value = it.text;
     $('editPrio').value = it.prio || ''; $('editDue').value = it.due || '';
     $('editRec').value = it.rec || ''; $('editDetail').value = it.detail || '';
+    $('editImp').value = it.imp === true ? '1' : it.imp === false ? '0' : '';
     $('editRem').value = it.remindAt && !it.remindFired ? istLocal(it.remindAt) : '';
     $('editModal').classList.remove('hidden'); $('editInput').focus();
   }
@@ -250,6 +306,7 @@
     if (it && v) {
       it.text = v; it.prio = $('editPrio').value; it.due = $('editDue').value || '';
       it.detail = $('editDetail').value.trim();
+      var iv = $('editImp').value; if (iv === '1') it.imp = true; else if (iv === '0') it.imp = false; else delete it.imp;
       var rec = $('editRec').value;
       if (rec) { if (!it.due) it.due = Sched.ymd(Sched.istParts()); it.rec = rec; it.recDay = +it.due.slice(8, 10); it.recSpawned = false; }
       else { delete it.rec; delete it.recDay; }
@@ -990,7 +1047,7 @@
     pendingQ = { type: 'close_pick', options: d.options, at: Date.now() }; vreply(TI.SAY.ask(d.options), fromVoice, true);
   }
   function addTask(sl, fromVoice) {
-    var extra = {}; if (sl.acil) extra.prio = 'acil'; if (sl.due) extra.due = sl.due; if (sl.detail) extra.detail = sl.detail;
+    var extra = {}; if (sl.acil) extra.prio = 'acil'; if (sl.imp) extra.imp = true; if (sl.due) extra.due = sl.due; if (sl.detail) extra.detail = sl.detail;
     if (sl.rec) { extra.rec = sl.rec; if (!extra.due) extra.due = Sched.ymd(Sched.istParts()); extra.recDay = +extra.due.slice(8, 10); }
     var it = addItem(sl.text, extra);
     vreply(TI.SAY.added({ text: it.text, due: sl.due, dueText: sl.due ? dueText(sl.due) : '' }), fromVoice);
@@ -1053,13 +1110,13 @@
     void p;
   }
   var HELP = 'Komutanım, şunları çevrimdışı yapabilirim: “şu görevi kaydet”, “yarın toner sayımı görevi ekle”, “toner sayımını tamamladık kapat”, “not al: …”, ' +
-    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “hassas bölge modunu aç”, “gizli hattı aç”. Arz ederim.';
+    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”. Arz ederim.';
   function handlePending(raw, fromVoice) {
     var q = pendingQ; if (!q) return false;
     if (Date.now() - q.at > 90000) { pendingQ = null; return false; }
     // Bekleyen soruya cevap yerine açık bir yeni komut geldiyse soruyu bırak, komutu işle
     var np = TI.parse(raw, {});
-    var NEWCMD = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1 };
+    var NEWCMD = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
     if (NEWCMD[np.intent] || (q.type !== 'ask_task' && (np.intent === 'task_add' || np.intent === 'note'))) { pendingQ = null; return false; }
     if (q.type === 'ask_task') {
       pendingQ = null;
@@ -1113,6 +1170,10 @@
       case 'note': addNote(sl.text, sl.acil, fromVoice); return;
       case 'ask_task': pendingQ = { type: 'ask_task', kind: sl.kind, at: Date.now() }; vreply(TI.SAY.askTask(sl.kind), fromVoice, true); $('voiceInput').value = ''; return;
       case 'task_add': addTask(sl, fromVoice); return;
+      case 'matrix':
+        if (!window.TuranTasks) return;
+        show('open'); setTaskView(sl.show ? 'matrix' : 'list');
+        vreply(sl.show ? 'Emredersiniz komutanım. Acil/Önemli matrisi: ' + matrixSummary() + '. Arz ederim.' : 'Emredersiniz komutanım, liste görünümüne dönüldü.', fromVoice); return;
       case 'report':
         if (!N || !N.tekmil) { vreply('Komutanım, PDF tekmil raporu yalnızca Android uygulamasında var. Arz ederim.', fromVoice); return; }
         stopListen(); N.tekmil(sl.range, 'share'); vreply('Emredersiniz komutanım, ' + (sl.range === 'week' ? 'haftalık' : 'günlük') + ' tekmil raporu hazırlanıyor. Arz ederim.', fromVoice); return;

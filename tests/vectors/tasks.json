@@ -1,54 +1,430 @@
 {
-  "nextDue": [
-    ["2026-12-01", "daily", 0, "2026-12-02"],
-    ["2026-12-31", "daily", 0, "2027-01-01"],
-    ["2026-12-01", "weekly", 0, "2026-12-08"],
-    ["2026-12-29", "weekly", 0, "2027-01-05"],
-    ["2026-01-31", "monthly", 31, "2026-02-28"],
-    ["2026-02-28", "monthly", 31, "2026-03-31"],
-    ["2028-01-31", "monthly", 31, "2028-02-29"],
-    ["2026-12-15", "monthly", 15, "2027-01-15"],
-    ["2026-12-15", "", 0, ""]
+ "nextDue": [
+  [
+   "2026-12-01",
+   "daily",
+   0,
+   "2026-12-02"
   ],
-  "sort": {
-    "today": "2026-12-01",
-    "items": [
-      {"id": "plain-old", "text": "a", "status": "open", "created": "2026-11-01T08:00:00.000Z"},
-      {"id": "acil", "text": "b", "status": "open", "prio": "acil", "created": "2026-11-20T08:00:00.000Z"},
-      {"id": "due-far", "text": "c", "status": "open", "due": "2026-12-20", "created": "2026-11-02T08:00:00.000Z"},
-      {"id": "soon2", "text": "d", "status": "open", "due": "2026-12-03", "created": "2026-11-03T08:00:00.000Z"},
-      {"id": "today", "text": "e", "status": "open", "due": "2026-12-01", "created": "2026-11-04T08:00:00.000Z"},
-      {"id": "over-acil", "text": "f", "status": "open", "due": "2026-11-28", "prio": "acil", "created": "2026-11-05T08:00:00.000Z"},
-      {"id": "over-old", "text": "g", "status": "open", "due": "2026-11-25", "created": "2026-11-06T08:00:00.000Z"},
-      {"id": "soon1", "text": "h", "status": "open", "due": "2026-12-02", "created": "2026-11-07T08:00:00.000Z"},
-      {"id": "closed", "text": "i", "status": "done", "due": "2026-11-01", "created": "2026-10-01T08:00:00.000Z"}
-    ],
-    "expected": ["over-old", "over-acil", "today", "soon1", "soon2", "acil", "due-far", "plain-old"],
-    "dueSoon": ["over-old", "over-acil", "today", "soon1", "soon2"]
-  },
-  "roll": [
-    {"name": "closed daily → next day", "today": "2026-12-01",
-     "items": [{"id": "s1", "text": "Nöbet devri", "status": "done", "rec": "daily", "due": "2026-12-01", "created": "2026-11-30T05:00:00.000Z", "closed": "2026-12-01T06:00:00.000Z"}],
-     "new": [{"due": "2026-12-02", "series": "s1", "rec": "daily"}]},
-    {"name": "closed weekly late → next period not in the past", "today": "2026-12-20",
-     "items": [{"id": "w1", "text": "Haftalık rapor", "status": "done", "rec": "weekly", "due": "2026-12-01", "created": "2026-11-30T05:00:00.000Z"}],
-     "new": [{"due": "2026-12-22", "series": "w1", "rec": "weekly"}]},
-    {"name": "open daily, period arrives → one catch-up instance (old stays open)", "today": "2026-12-05",
-     "items": [{"id": "d1", "text": "Kontrol", "status": "open", "rec": "daily", "due": "2026-12-01", "prio": "acil", "detail": "B blok", "created": "2026-11-30T05:00:00.000Z", "remindAt": "2026-12-01T06:00:00.000Z"}],
-     "new": [{"due": "2026-12-05", "series": "d1", "rec": "daily", "prio": "acil", "detail": "B blok", "remindAt": "2026-12-05T06:00:00.000Z"}]},
-    {"name": "open monthly, period not yet arrived → nothing", "today": "2026-12-20",
-     "items": [{"id": "m1", "text": "Kira", "status": "open", "rec": "monthly", "recDay": 31, "due": "2026-12-31", "created": "2026-11-30T05:00:00.000Z"}],
-     "new": []},
-    {"name": "monthly end-of-month kept", "today": "2027-01-31",
-     "items": [{"id": "m2", "text": "Ay sonu sayım", "status": "done", "rec": "monthly", "recDay": 31, "due": "2027-01-31", "created": "2026-11-30T05:00:00.000Z"}],
-     "new": [{"due": "2027-02-28", "series": "m2", "rec": "monthly", "recDay": 31}]},
-    {"name": "dropped stops series; already spawned never spawns twice", "today": "2026-12-10",
-     "items": [{"id": "x1", "text": "Bırakılan", "status": "dropped", "rec": "daily", "due": "2026-12-01", "created": "2026-11-30T05:00:00.000Z"},
-               {"id": "x2", "text": "Zaten", "status": "done", "rec": "daily", "due": "2026-12-01", "recSpawned": true, "created": "2026-11-30T05:00:00.000Z"},
-               {"id": "x3", "text": "Tekrarsız", "status": "done", "due": "2026-12-01", "created": "2026-11-30T05:00:00.000Z"}],
-     "new": []},
-    {"name": "spawned instance keeps original series id", "today": "2026-12-03",
-     "items": [{"id": "c2", "series": "c0", "text": "Zincir", "status": "done", "rec": "weekly", "due": "2026-12-03", "created": "2026-11-30T05:00:00.000Z"}],
-     "new": [{"due": "2026-12-10", "series": "c0", "rec": "weekly"}]}
+  [
+   "2026-12-31",
+   "daily",
+   0,
+   "2027-01-01"
+  ],
+  [
+   "2026-12-01",
+   "weekly",
+   0,
+   "2026-12-08"
+  ],
+  [
+   "2026-12-29",
+   "weekly",
+   0,
+   "2027-01-05"
+  ],
+  [
+   "2026-01-31",
+   "monthly",
+   31,
+   "2026-02-28"
+  ],
+  [
+   "2026-02-28",
+   "monthly",
+   31,
+   "2026-03-31"
+  ],
+  [
+   "2028-01-31",
+   "monthly",
+   31,
+   "2028-02-29"
+  ],
+  [
+   "2026-12-15",
+   "monthly",
+   15,
+   "2027-01-15"
+  ],
+  [
+   "2026-12-15",
+   "",
+   0,
+   ""
   ]
+ ],
+ "sort": {
+  "today": "2026-12-01",
+  "items": [
+   {
+    "id": "plain-old",
+    "text": "a",
+    "status": "open",
+    "created": "2026-11-01T08:00:00.000Z"
+   },
+   {
+    "id": "acil",
+    "text": "b",
+    "status": "open",
+    "prio": "acil",
+    "created": "2026-11-20T08:00:00.000Z"
+   },
+   {
+    "id": "due-far",
+    "text": "c",
+    "status": "open",
+    "due": "2026-12-20",
+    "created": "2026-11-02T08:00:00.000Z"
+   },
+   {
+    "id": "soon2",
+    "text": "d",
+    "status": "open",
+    "due": "2026-12-03",
+    "created": "2026-11-03T08:00:00.000Z"
+   },
+   {
+    "id": "today",
+    "text": "e",
+    "status": "open",
+    "due": "2026-12-01",
+    "created": "2026-11-04T08:00:00.000Z"
+   },
+   {
+    "id": "over-acil",
+    "text": "f",
+    "status": "open",
+    "due": "2026-11-28",
+    "prio": "acil",
+    "created": "2026-11-05T08:00:00.000Z"
+   },
+   {
+    "id": "over-old",
+    "text": "g",
+    "status": "open",
+    "due": "2026-11-25",
+    "created": "2026-11-06T08:00:00.000Z"
+   },
+   {
+    "id": "soon1",
+    "text": "h",
+    "status": "open",
+    "due": "2026-12-02",
+    "created": "2026-11-07T08:00:00.000Z"
+   },
+   {
+    "id": "closed",
+    "text": "i",
+    "status": "done",
+    "due": "2026-11-01",
+    "created": "2026-10-01T08:00:00.000Z"
+   }
+  ],
+  "expected": [
+   "over-old",
+   "over-acil",
+   "today",
+   "soon1",
+   "soon2",
+   "acil",
+   "due-far",
+   "plain-old"
+  ],
+  "dueSoon": [
+   "over-old",
+   "over-acil",
+   "today",
+   "soon1",
+   "soon2"
+  ]
+ },
+ "roll": [
+  {
+   "name": "closed daily → next day",
+   "today": "2026-12-01",
+   "items": [
+    {
+     "id": "s1",
+     "text": "Nöbet devri",
+     "status": "done",
+     "rec": "daily",
+     "due": "2026-12-01",
+     "created": "2026-11-30T05:00:00.000Z",
+     "closed": "2026-12-01T06:00:00.000Z"
+    }
+   ],
+   "new": [
+    {
+     "due": "2026-12-02",
+     "series": "s1",
+     "rec": "daily"
+    }
+   ]
+  },
+  {
+   "name": "closed weekly late → next period not in the past",
+   "today": "2026-12-20",
+   "items": [
+    {
+     "id": "w1",
+     "text": "Haftalık rapor",
+     "status": "done",
+     "rec": "weekly",
+     "due": "2026-12-01",
+     "created": "2026-11-30T05:00:00.000Z"
+    }
+   ],
+   "new": [
+    {
+     "due": "2026-12-22",
+     "series": "w1",
+     "rec": "weekly"
+    }
+   ]
+  },
+  {
+   "name": "open daily, period arrives → one catch-up instance (old stays open)",
+   "today": "2026-12-05",
+   "items": [
+    {
+     "id": "d1",
+     "text": "Kontrol",
+     "status": "open",
+     "rec": "daily",
+     "due": "2026-12-01",
+     "prio": "acil",
+     "detail": "B blok",
+     "created": "2026-11-30T05:00:00.000Z",
+     "remindAt": "2026-12-01T06:00:00.000Z"
+    }
+   ],
+   "new": [
+    {
+     "due": "2026-12-05",
+     "series": "d1",
+     "rec": "daily",
+     "prio": "acil",
+     "detail": "B blok",
+     "remindAt": "2026-12-05T06:00:00.000Z"
+    }
+   ]
+  },
+  {
+   "name": "open monthly, period not yet arrived → nothing",
+   "today": "2026-12-20",
+   "items": [
+    {
+     "id": "m1",
+     "text": "Kira",
+     "status": "open",
+     "rec": "monthly",
+     "recDay": 31,
+     "due": "2026-12-31",
+     "created": "2026-11-30T05:00:00.000Z"
+    }
+   ],
+   "new": []
+  },
+  {
+   "name": "monthly end-of-month kept",
+   "today": "2027-01-31",
+   "items": [
+    {
+     "id": "m2",
+     "text": "Ay sonu sayım",
+     "status": "done",
+     "rec": "monthly",
+     "recDay": 31,
+     "due": "2027-01-31",
+     "created": "2026-11-30T05:00:00.000Z"
+    }
+   ],
+   "new": [
+    {
+     "due": "2027-02-28",
+     "series": "m2",
+     "rec": "monthly",
+     "recDay": 31
+    }
+   ]
+  },
+  {
+   "name": "dropped stops series; already spawned never spawns twice",
+   "today": "2026-12-10",
+   "items": [
+    {
+     "id": "x1",
+     "text": "Bırakılan",
+     "status": "dropped",
+     "rec": "daily",
+     "due": "2026-12-01",
+     "created": "2026-11-30T05:00:00.000Z"
+    },
+    {
+     "id": "x2",
+     "text": "Zaten",
+     "status": "done",
+     "rec": "daily",
+     "due": "2026-12-01",
+     "recSpawned": true,
+     "created": "2026-11-30T05:00:00.000Z"
+    },
+    {
+     "id": "x3",
+     "text": "Tekrarsız",
+     "status": "done",
+     "due": "2026-12-01",
+     "created": "2026-11-30T05:00:00.000Z"
+    }
+   ],
+   "new": []
+  },
+  {
+   "name": "spawned instance keeps original series id",
+   "today": "2026-12-03",
+   "items": [
+    {
+     "id": "c2",
+     "series": "c0",
+     "text": "Zincir",
+     "status": "done",
+     "rec": "weekly",
+     "due": "2026-12-03",
+     "created": "2026-11-30T05:00:00.000Z"
+    }
+   ],
+   "new": [
+    {
+     "due": "2026-12-10",
+     "series": "c0",
+     "rec": "weekly"
+    }
+   ]
+  },
+  {
+   "name": "v1.5.2 imp flag copied to next instance",
+   "today": "2026-12-01",
+   "items": [
+    {
+     "id": "i1",
+     "text": "Haftalık rapor",
+     "status": "done",
+     "rec": "weekly",
+     "due": "2026-12-01",
+     "imp": true,
+     "prio": "acil",
+     "created": "2026-11-24T05:00:00.000Z",
+     "closed": "2026-12-01T06:00:00.000Z"
+    }
+   ],
+   "new": [
+    {
+     "due": "2026-12-08",
+     "series": "i1",
+     "rec": "weekly",
+     "prio": "acil",
+     "imp": true
+    }
+   ]
+  }
+ ],
+ "matrix": {
+  "today": "2026-12-01",
+  "cases": [
+   [
+    "plain",
+    {
+     "status": "open"
+    },
+    4
+   ],
+   [
+    "acil derived important",
+    {
+     "status": "open",
+     "prio": "acil"
+    },
+    1
+   ],
+   [
+    "acil but imp=false",
+    {
+     "status": "open",
+     "prio": "acil",
+     "imp": false
+    },
+    3
+   ],
+   [
+    "far due derived important",
+    {
+     "status": "open",
+     "due": "2026-12-20"
+    },
+    2
+   ],
+   [
+    "far due imp=false",
+    {
+     "status": "open",
+     "due": "2026-12-20",
+     "imp": false
+    },
+    4
+   ],
+   [
+    "due soon (2 days) derived",
+    {
+     "status": "open",
+     "due": "2026-12-03"
+    },
+    1
+   ],
+   [
+    "due in 3 days not urgent",
+    {
+     "status": "open",
+     "due": "2026-12-04"
+    },
+    2
+   ],
+   [
+    "overdue imp=false",
+    {
+     "status": "open",
+     "due": "2026-11-20",
+     "imp": false
+    },
+    3
+   ],
+   [
+    "today imp=false",
+    {
+     "status": "open",
+     "due": "2026-12-01",
+     "imp": false
+    },
+    3
+   ],
+   [
+    "imp true no date",
+    {
+     "status": "open",
+     "imp": true
+    },
+    2
+   ],
+   [
+    "imp true + acil",
+    {
+     "status": "open",
+     "imp": true,
+     "prio": "acil"
+    },
+    1
+   ]
+  ]
+ }
 }

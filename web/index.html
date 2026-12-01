@@ -33,11 +33,14 @@
     </form>
     <div id="pendingAtts" class="atts pending"></div>
     <h2>Takipteki açık işler <span id="openCount" class="pill">0</span><span id="urgCount" class="pill red hidden"></span></h2>
+    <div class="seg" id="viewSeg" role="tablist" aria-label="Görünüm"><button type="button" data-v="list" class="on" role="tab">☰ Liste</button><button type="button" data-v="matrix" role="tab">▦ Acil/Önemli matrisi</button></div>
     <div class="search"><input id="q" type="search" placeholder="🔍 Listede ara…" autocomplete="off" aria-label="Listede ara"></div>
     <div class="filters" id="filters">
       <button data-f="all" class="on">Tümü</button><button data-f="acil">Acil</button><button data-f="due">Son tarihli</button><button data-f="rem">Hatırlatmalı</button><button data-f="att">Ekli</button><button data-f="rec">Tekrarlayan</button>
     </div>
     <ul id="openList" class="list"></ul>
+    <div id="matrix" class="matrix hidden" aria-label="Acil/Önemli matrisi"></div>
+    <p id="matrixNote" class="muted small hidden">Göreve dokunun: açılır. ⇄ ile (masaüstünde sürükleyerek) kadran değiştirin. Acil: Acil öncelik ya da son tarihi 2 gün içinde/geçmiş. Önemli: işaretlediğiniz ya da Acil/son tarihli işler. Matris yalnız bu cihazda hesaplanır.</p>
     <p id="openEmpty" class="empty hidden">Komutanım, takipte açık iş bulunmuyor.</p>
     <p id="openNoMatch" class="empty hidden">Aramaya uyan açık iş yok.</p>
     <button id="btnWeekly" class="wide">📊 Haftalık özet</button>
@@ -241,6 +244,12 @@
 
   <!-- YARDIM -->
   <section id="view-help" class="view">
+    <h2>Acil/Önemli matrisi</h2>
+    <div class="card">
+      <p>Açık işler ekranında <b>▦ Acil/Önemli matrisi</b>'ne basın ya da “Turan, matrisi göster” deyin (“listeye dön” ile geri). Dört kadran: <b>1) Acil ve Önemli — Derhal</b>, <b>2) Önemli — Planla</b>, <b>3) Acil — Devret / Hızlı bitir</b>, <b>4) Ne acil ne önemli — Sonraya</b>.</p>
+      <p><b>Acil:</b> Acil öncelikli ya da son tarihi geçmiş/bugün/2 gün içinde olan iş. <b>Önemli:</b> düzenle ekranındaki “Önemli” seçimi; “Otomatik” bırakılırsa Acil ya da son tarihli iş önemli sayılır. Sesle: “önemli olarak bütçe planı görevini ekle”.</p>
+      <p>Göreve dokununca açılır; <b>⇄</b> ile (masaüstünde sürükleyerek) başka kadrana taşınır. Son tarihi yakın iş, tarihi değiştirilmedikçe acil kalır. Matris yalnız bu cihazda hesaplanır, buluta gönderilmez; hassas bölge modunda da çalışır.</p>
+    </div>
     <div class="native-only">
     <h2>Bildirimler nasıl çalışır?</h2>
     <div class="card">
@@ -399,6 +408,7 @@
       <label class="lbl">Tekrar<select id="editRec"><option value="">Yok</option><option value="daily">Günlük</option><option value="weekly">Haftalık</option><option value="monthly">Aylık</option></select></label>
       <label class="lbl">Ayrıntı<input type="text" id="editDetail" autocomplete="off" placeholder="İsteğe bağlı"></label>
     </div>
+    <label class="lbl">Önemli<select id="editImp"><option value="">Otomatik (Acil ya da son tarihliyse önemli)</option><option value="1">⭐ Önemli</option><option value="0">Önemli değil</option></select></label>
     <p class="muted small">Tekrarlayan görev kapatılınca ya da dönemi gelince sıradaki görev kendiliğinden açılır. “Takibe gerek yok” tekrarı durdurur.</p>
     <label class="lbl">Hatırlatma (tek sefer, İstanbul saati)<input type="datetime-local" id="editRem"></label>
     <div class="quick" id="remQuick"><button type="button" data-q="60">1 saat sonra</button><button type="button" data-q="tom9">Yarın 09:00</button><button type="button" data-q="clear">Hatırlatmayı kaldır</button></div>

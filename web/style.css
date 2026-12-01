@@ -88,6 +88,23 @@ select{font-size:15px;padding:10px;border:1px solid var(--line);border-radius:10
 .pill.red{background:var(--red)}
 .search{margin:4px 0 8px}
 input[type=search]{font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;width:100%;color:var(--ink)}
+.seg{display:flex;gap:0;margin:0 0 8px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;border-radius:0;padding:8px 6px;font-size:14px;background:var(--card)}
+.seg button.on{background:var(--accent,#2f3a24);color:#fff;font-weight:600}
+.matrix{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.quad{border:1px solid var(--line);border-radius:12px;padding:8px;min-height:110px;background:var(--card)}
+.quad.q1{border-top:4px solid #a83232}.quad.q2{border-top:4px solid #3c6e2f}.quad.q3{border-top:4px solid #c8902a}.quad.q4{border-top:4px solid #8a8a8a}
+.quad.over{outline:2px dashed var(--accent,#2f3a24)}
+.quad .qh{display:flex;justify-content:space-between;align-items:flex-start;gap:4px;font-size:13px;line-height:1.25}
+.quad .qs{font-size:11px;color:var(--muted);margin:2px 0 6px}
+.quad ul{list-style:none;margin:0;padding:0}
+.mi{display:flex;align-items:flex-start;gap:4px;border:1px solid var(--line);border-radius:9px;padding:5px 6px;margin-bottom:5px;background:var(--bg,#fff)}
+.mi .mt{flex:1;text-align:left;border:0;background:none;padding:0;font-size:13px;font-weight:600;word-break:break-word;color:inherit}
+.mi .mt small{display:block;font-weight:400;color:var(--muted);font-size:11px;margin-top:1px}
+.mi .mv{flex:0 0 auto;padding:2px 7px;font-size:13px}
+.quad .qe{font-size:12px;color:var(--muted);font-style:italic}
+.tag.imp{background:#e7f0e1;color:#2f5a1e}
+@media (max-width:360px){.matrix{grid-template-columns:1fr}}
 .filters{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px;flex-wrap:nowrap}
 .filters button{flex:0 0 auto;font-size:13px;padding:6px 11px;border-radius:99px;white-space:nowrap}
 .filters button.on{background:var(--olive);color:#fff;border-color:var(--olive)}
