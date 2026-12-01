@@ -674,16 +674,6 @@ public class MainActivity extends Activity {
             }
         }
 
-        @JavascriptInterface public String transcribeFileGrammar(String path, String grammar) {
-            try {
-                String t = new TuranStt(MainActivity.this).transcribeFile(new java.io.File(path), grammar);
-                return new JSONObject().put("ok", true).put("text", t == null ? "" : t).toString();
-            } catch (Throwable e) {
-                try { return new JSONObject().put("ok", false).put("err", String.valueOf(e)).toString(); }
-                catch (Exception e2) { return "{\"ok\":false}"; }
-            }
-        }
-
         // ----- v1.5.1 uygulama içi ses tanıma (çevrimdışı tercihli) -----
         @JavascriptInterface public String voiceInfo() {
             try { return new JSONObject().put("sr", VoiceInput.available(MainActivity.this)).put("onDevice", true).put("engine", "vosk-tr").toString(); }
