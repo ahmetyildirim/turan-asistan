@@ -17,11 +17,11 @@ Resmî, imzalı APK'lar Google Drive klasöründedir:
 v1.5.0'dan itibaren aynı web arayüzü Linux masaüstünde de çalışır (Electron, x86_64). `TuranAsistan-X.Y.Z-x86_64.AppImage` dosyasını Drive klasöründen ya da GitHub **Releases** sayfasından indirin, sonra:
 
 ```bash
-chmod +x TuranAsistan-1.5.1-x86_64.AppImage
-./TuranAsistan-1.5.1-x86_64.AppImage
+chmod +x TuranAsistan-1.5.2-x86_64.AppImage
+./TuranAsistan-1.5.2-x86_64.AppImage
 ```
 
-- AppImage FUSE 2 ister. Ubuntu 22.04+: `sudo apt install libfuse2` (24.04: `libfuse2t64`). FUSE kurulamıyorsa: `APPIMAGE_EXTRACT_AND_RUN=1 ./TuranAsistan-1.5.1-x86_64.AppImage`
+- AppImage FUSE 2 ister. Ubuntu 22.04+: `sudo apt install libfuse2` (24.04: `libfuse2t64`). FUSE kurulamıyorsa: `APPIMAGE_EXTRACT_AND_RUN=1 ./TuranAsistan-1.5.2-x86_64.AppImage`
 - Sandbox hatası verirse (bazı dağıtımlarda kullanıcı ad alanları kapalıdır) `--no-sandbox` ile başlatın.
 - Veriler yalnızca bu bilgisayarda saklanır: `~/.config/Turan Asistan`. Telefondan veri taşımak için Ayarlar → Yedek (dışa/içe aktar).
 
@@ -29,11 +29,18 @@ chmod +x TuranAsistan-1.5.1-x86_64.AppImage
 
 **Linux sürümünde desteklenmiyor:** WhatsApp otomatik gönderme, telefon araması/SMS, Gizli Hat (Tor), arşiv tarama (PDF/OCR), yapay zekâ ile analiz, bulut komut katmanı, tekmil raporu PDF'i, uygulama kilidi (biyometrik/PIN), hassas bölge modu, Android güncelleyici (Drive APK), hızlı erişim kutucukları ve sesle not alma/sesli komut (konuşma tanıma). Uygulama içinde bu bölümler gizlenir ve “Linux sürümünde desteklenmiyor” notu gösterilir. Sesli okuma, sistemde Türkçe ses (speech-dispatcher) varsa çalışır. Masaüstü sürümünün kendi güncelleyicisi yoktur; yeni sürümü indirip eskisinin yerine koyun.
 
-Kaynaktan derleme (Node.js 20+): `tools/build-desktop.sh 1.5.1` ya da `cd desktop && npm ci && npm run dist` → `desktop/dist/`.
+Kaynaktan derleme (Node.js 20+): `tools/build-desktop.sh 1.5.2` ya da `cd desktop && npm ci && npm run dist` → `desktop/dist/`.
 
 Aynı APK'lar GitHub **Releases** sayfasında da yayınlanır. Kurulumda Android “Bilinmeyen uygulamaları yükle” iznini ister. En düşük Android sürümü: 7.0 (API 24).
 
 ## Sürümlere göre özellikler
+
+### 1.5.2 — Acil/Önemli (Eisenhower) matrisi
+- **Matris görünümü:** Açık işler dört kadranda: **1) Acil ve Önemli — Derhal**, **2) Önemli — Planla**, **3) Acil — Devret / Hızlı bitir**, **4) Ne acil ne önemli — Sonraya**. Açık işler ekranındaki “☰ Liste / ▦ Acil/Önemli matrisi” düğmesiyle ya da çevrimdışı sesli/yazılı komutla (“Turan, matrisi göster”, “listeye dön”) açılır; seçim hatırlanır. Filtreler ve arama matriste de geçerlidir.
+- **Acil:** Öncelik “Acil” ya da son tarihi geçmiş / en geç 2 gün içinde (listedeki “Yaklaşıyor” kuralıyla aynı).
+- **Önemli (tasarım kararı):** Görevlere isteğe bağlı bir “Önemli” alanı eklendi (Otomatik / ⭐ Önemli / Önemli değil). Elle seçilmemişse önem **türetilir**: Acil öncelikli ya da son tarihli işler önemli sayılır. Eski kayıtlara dokunulmaz (veri taşıma yok); alan yalnızca siz bir görevi düzenleyince ya da kadranını değiştirince yazılır; eski sürümler bu alanı yok sayar. Sesle: “önemli olarak bütçe planı görevini ekle”.
+- **Dokun ve taşı:** Göreve dokununca düzenleme açılır; ⇄ ile (masaüstünde fareyle sürükle-bırak ile de) başka kadrana taşınır, “Geri al” ile birebir geri döner. Taşıma önemi ve Acil önceliğini ayarlar; son tarihi yakın/geçmiş bir iş “acil olmayan” kadrana taşınamaz (son tarih sessizce değiştirilmez, açıklama gösterilir).
+- **Gizlilik:** Matris yalnız cihazda hesaplanır; bulut komut katmanının bağlamına ve araçlarına girmez (testle denetlenir), komut her zaman çevrimdışı çözülür ve Hassas bölge modunda da çalışır. Android ve Linux'ta aynı.
 
 ### 1.5.1 — Komut katmanı, tekmil, kilit, hassas bölge; Gizli Hat iyileştirmeleri
 - **Çevrimdışı Türkçe komut katmanı:** Konuşma tanıma cihaz üzerinde (destekleniyorsa çevrimdışı; Android 12+ cihaz içi tanıyıcı, değilse çevrimdışı tercihli sistem tanıyıcı). Komutlar kural + bulanık eşleştirme + küçük bir sınıflandırıcı ile **tamamen telefonda** çözülür: görev kaydet/ekle (tarih, detay, öncelik, tekrar), görev kapat (bulanık eşleşme; birden çok aday varsa sorar), not al, listele/oku, ayar değiştir, hatırlatıcı kur, tekmil raporu, hassas bölge aç/kapat. Örnek: “Turan, şu görevi kaydet”, “toner sayımını tamamladık kapat”, “gizli hattı aç”. Ekran açıkken sürekli dinleme (ilk komuttan sonra “Turan” ile başlatılır, “Turan dur” ile biter); askerî üslupla sesli teyit.

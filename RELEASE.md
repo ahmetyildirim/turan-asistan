@@ -68,7 +68,7 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 
 ## Linux masaüstü (AppImage) notları
 - `desktop/build/` adı kutu yenilenince silinen klasör adlarındandır; `desktop/build/icon.png` git'te durur (`git checkout -- desktop/build/icon.png`), `release.sh` commit öncesi bunu kendisi geri yükler.
-- Masaüstünde bulut komut katmanı, uygulama kilidi, tekmil PDF'i ve hassas bölge yoktur (Ayarlar'da “Linux sürümünde desteklenmiyor” notu). X özeti 1.5.1'de her iki sürümden de kaldırıldı.
+- Masaüstünde bulut komut katmanı, uygulama kilidi, tekmil PDF'i ve hassas bölge yoktur (Ayarlar'da “Linux sürümünde desteklenmiyor” notu). X özeti 1.5.1'de her iki sürümden de kaldırıldı. Acil/Önemli matrisi (1.5.2) masaüstünde de vardır (kadran değişimi fareyle sürükle-bırak ya da ⇄).
 - Kaynak `desktop/` (Electron + electron-builder). Web arayüzü derlemede `web/` → `desktop/app-web/` kopyalanır; `app://turan/` şemasıyla sunulur. `node_modules/`, `dist/`, `app-web/` git'e girmez.
 - Preload yalnız `window.TuranDesktop = {platform, version}` verir; Android köprüsü (`TuranNative`) yoktur. Web arayüzü `html.desktop` sınıfıyla Android'e özgü bölümleri gizler, “Linux sürümünde desteklenmiyor” notunu gösterir (web kaynağında `D`/`NA` değişkenleri, `.desktop-only`/`.desktop-hide` sınıfları).
 - Kutuda FUSE yoktur: test `APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a … --no-sandbox` ile yapılır. `TURAN_SCREENSHOT=/yol.png TURAN_QUIT=1` ortam değişkenleri ekran görüntüsü alıp çıkar; `TURAN_DEBUG=1` tüm web konsolunu yazar (hatalar her zaman yazılır).
