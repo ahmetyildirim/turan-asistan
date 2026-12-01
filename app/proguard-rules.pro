@@ -27,3 +27,7 @@
 -dontwarn com.sun.jna.**
 -dontwarn org.vosk.**
 -dontwarn com.k2fsa.sherpa.onnx.**
+
+# v1.5.7: llama.cpp JNI köprüsü — yerel kod sınıf/yöntem adlarını isimle arar; R8 yeniden adlandırmamalı.
+-keep class com.ahmet.emirerituran.LlamaBridge { *; }
+-keepclasseswithmembernames class * { native <methods>; }

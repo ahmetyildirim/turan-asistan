@@ -1,0 +1,37 @@
+# v1.5.7 isteğe bağlı çevrimdışı sohbet modeli: llama.cpp (MIT) tek bir libturan_llm.so içine statik gömülür.
+# Kaynak git'te tutulmaz: tools/fetch-llama-cpp.sh → voice-cache/llama.cpp (b12904, sabit etiket).
+cmake_minimum_required(VERSION 3.22)
+project(turan_llm C CXX)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(LLAMA_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../voice-cache/llama.cpp" CACHE PATH "llama.cpp kaynağı")
+if(NOT EXISTS "${LLAMA_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "llama.cpp yok: tools/fetch-llama-cpp.sh çalıştırın (${LLAMA_DIR})")
+endif()
+
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+  # 2019+ ARM işlemcileri (Cortex-A76/A55 ve üstü): NEON + dotprod. Eski çipte uygulama özelliği açmaz (ChatLlm.cpuOk).
+  set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+endif()
+add_subdirectory(${LLAMA_DIR} llama-build EXCLUDE_FROM_ALL)
+
+add_library(turan_llm SHARED turan_llm.cpp)
+target_include_directories(turan_llm PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
+target_compile_options(turan_llm PRIVATE -O2 -fvisibility=hidden)
+target_link_libraries(turan_llm llama ggml log)
+target_link_options(turan_llm PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
