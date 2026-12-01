@@ -17,3 +17,13 @@
 -keep class net.freehaven.tor.control.** { *; }
 -dontwarn org.torproject.jni.**
 -dontwarn kotlin.**
+# v1.5.4: Çevrimdışı ses motorları. Yerel kod (JNI) Java sınıf/alan adlarını isimle arar;
+# R8 bunları yeniden adlandırırsa açılışta SIGABRT olur (1.5.3 arm64 çökmesi). Hepsi aynen kalsın.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.Structure { <fields>; }
+-dontwarn com.sun.jna.**
+-dontwarn org.vosk.**
+-dontwarn com.k2fsa.sherpa.onnx.**

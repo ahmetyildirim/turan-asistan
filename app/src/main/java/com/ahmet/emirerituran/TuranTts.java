@@ -48,7 +48,7 @@ final class TuranTts {
     void preload(final Runnable ok, final Runnable fail) {
         ex.execute(() -> {
             try { ensure(); if (ok != null) ui.post(ok); }
-            catch (Exception e) { if (fail != null) ui.post(fail); }
+            catch (Throwable e) { android.util.Log.w("TuranTts", "preload: " + e); if (fail != null) ui.post(fail); }
         });
     }
 
@@ -91,8 +91,8 @@ final class TuranTts {
                 android.util.Log.i("TuranTts", "gen n=" + audio.getSamples().length
                         + " sr=" + audio.getSampleRate() + " speed=" + speed);
                 play(audio);
-            } catch (Exception e) {
-                // yok
+            } catch (Throwable e) {
+                android.util.Log.w("TuranTts", "speak: " + e);
             } finally { fire(done); }
         });
     }

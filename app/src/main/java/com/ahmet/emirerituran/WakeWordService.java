@@ -62,9 +62,11 @@ public class WakeWordService extends Service {
                 c.stopService(new Intent(c, WakeWordService.class));
                 return;
             }
+            // Mikrofon izni yoksa sürekli dinleme başlatılmaz (Android 14 FGS mikrofon kuralı).
+            if (Build.VERSION.SDK_INT >= 23 && c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
             else c.startService(i);
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -73,9 +75,9 @@ public class WakeWordService extends Service {
         super.onCreate();
         stt = new TuranStt(this);
         tts = new TuranTts(this);
-        tts.preload(null, null);
         ensureCh();
-        startFg("hazırlanıyor");
+        if (!startFg("hazırlanıyor")) { stopSelf(); return; }
+        try { tts.preload(null, null); } catch (Throwable ignored) {}
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_SCREEN_OFF);
@@ -89,7 +91,7 @@ public class WakeWordService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        startFg(labelFor(phase));
+        if (!startFg(labelFor(phase))) { stopSelf(); return START_NOT_STICKY; }
         apply();
         return enabled(this) ? START_STICKY : START_NOT_STICKY;
     }
@@ -338,7 +340,7 @@ public class WakeWordService extends Service {
     }
 
     @SuppressWarnings("deprecation")
-    private void startFg(String text) {
+    private boolean startFg(String text) {
         ensureCh();
         PendingIntent pi = PendingIntent.getActivity(this, 7401,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -350,11 +352,13 @@ public class WakeWordService extends Service {
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_LOW);
         Notification n = b.build();
         try {
-            if (Build.VERSION.SDK_INT >= 34) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-            else if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             else startForeground(NID, n);
-        } catch (Exception e) {
-            try { startForeground(NID, n); } catch (Exception ignored) {}
+            return true;
+        } catch (Throwable e) {
+            // Android 14+: mikrofon izni yoksa ya da arka plandan başlatılırsa reddedilir; uygulama kapanmasın.
+            android.util.Log.w("TuranWake", "startForeground: " + e);
+            return false;
         }
     }
 }

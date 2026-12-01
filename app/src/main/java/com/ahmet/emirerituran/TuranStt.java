@@ -38,7 +38,9 @@ final class TuranStt {
         VoiceAssets.ensure(ctx);
         if (model != null) return;
         synchronized (MODEL_LOCK) {
-            if (sharedModel == null) sharedModel = new Model(VoiceAssets.voskDir(ctx).getAbsolutePath());
+            try {
+                if (sharedModel == null) sharedModel = new Model(VoiceAssets.voskDir(ctx).getAbsolutePath());
+            } catch (Throwable e) { throw new java.io.IOException("Ses tanıma motoru yüklenemedi: " + e, e); }
             model = sharedModel;
         }
     }
@@ -176,7 +178,7 @@ final class TuranStt {
             if (t != null && !continuous) cb.result(t, t.isEmpty() ? "nomatch" : null);
         } catch (SecurityException e) {
             cb.result("", "perm");
-        } catch (Exception e) {
+        } catch (Throwable e) {
             cb.result("", "err");
         } finally {
             if (ar != null) try { ar.release(); } catch (Exception ignored) {}
