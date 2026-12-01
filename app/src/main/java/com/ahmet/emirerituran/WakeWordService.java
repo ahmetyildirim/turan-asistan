@@ -137,7 +137,7 @@ public class WakeWordService extends Service {
         if (!screenOn()) return "ekran kapalı";
         if (phoneCall()) return "telefon görüşmesi";
         if (gizliCall()) return "gizli hat araması";
-        if (appListening) return "uygulama dinliyor";
+        if (appListening && MainActivity.voiceActive()) return "uygulama dinliyor";
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             return "mikrofon izni yok";
         return null;
@@ -178,6 +178,12 @@ public class WakeWordService extends Service {
             }
             @Override public void result(String text, String err) {
                 if (phase != Phase.SPOT) return;
+                // v1.5.5: dinleme dizisi hata ile öldüyse sessizce takılı kalma; denetim döngüsü yeniden başlatsın.
+                if ("err".equals(err) || "nomic".equals(err) || "perm".equals(err)) {
+                    android.util.Log.w("TuranWake", "dinleme durdu: " + err);
+                    h.post(() -> { recOn = false; phase = Phase.IDLE; });
+                    return;
+                }
                 if (text != null && !text.isEmpty()) h.post(() -> onUtterance(text));
             }
             @Override public void state(String s) {}

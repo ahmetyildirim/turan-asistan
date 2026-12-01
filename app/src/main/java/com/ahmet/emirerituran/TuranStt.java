@@ -61,6 +61,8 @@ final class TuranStt {
         th.start();
     }
 
+    boolean active() { Thread t = th; return running && t != null && t.isAlive(); }
+
     void startSpot(Cb cb) { start(cb, WakeLogic.SPOT_GRAMMAR, true, 800, Long.MAX_VALUE, Long.MAX_VALUE); }
     void startCapture(Cb cb) { start(cb, null, true, WakeLogic.SILENCE_ASK_MS, 20000, 60000); }
 
@@ -177,8 +179,10 @@ final class TuranStt {
             String t = textOf(recg.getFinalResult());
             if (t != null && !continuous) cb.result(t, t.isEmpty() ? "nomatch" : null);
         } catch (SecurityException e) {
+            android.util.Log.w("TuranStt", "listen: izin " + e);
             cb.result("", "perm");
         } catch (Throwable e) {
+            android.util.Log.w("TuranStt", "listen: hata " + e, e);
             cb.result("", "err");
         } finally {
             if (ar != null) try { ar.release(); } catch (Exception ignored) {}
