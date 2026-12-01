@@ -88,6 +88,8 @@ final class TuranTts {
                 GeneratedAudio audio;
                 synchronized (TuranTts.this) { audio = tts.generate(t, 0, speed); }
                 if (stopFlag || audio == null || audio.getSamples() == null) { fire(done); return; }
+                android.util.Log.i("TuranTts", "gen n=" + audio.getSamples().length
+                        + " sr=" + audio.getSampleRate() + " speed=" + speed);
                 play(audio);
             } catch (Exception e) {
                 // yok

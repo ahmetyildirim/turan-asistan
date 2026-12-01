@@ -637,6 +637,18 @@ public class MainActivity extends Activity {
             tts.setRate(v);
         }
         @JavascriptInterface public String speechRate() { return tts == null ? "1.0" : String.valueOf(tts.rate()); }
+        @JavascriptInterface public String synthesizeToFile(String text, String path) {
+            try {
+                if (tts == null) tts = new TuranTts(MainActivity.this);
+                java.io.File f = new java.io.File(path);
+                tts.synthesizeToFile(text, f);
+                return new JSONObject().put("ok", true).put("path", f.getAbsolutePath()).put("bytes", f.length()).toString();
+            } catch (Exception e) {
+                try { return new JSONObject().put("ok", false).put("err", String.valueOf(e.getMessage())).toString(); }
+                catch (Exception e2) { return "{\"ok\":false}"; }
+            }
+        }
+
         @JavascriptInterface public String transcribeFile(String path) {
             try {
                 java.io.File f = new java.io.File(path);
