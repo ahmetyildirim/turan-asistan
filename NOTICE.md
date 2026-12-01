@@ -20,7 +20,7 @@ If you modify this Program, or any covered work, by linking or combining it with
 | AndroidX (core, work, localbroadcastmanager) ve Kotlin standart kütüphanesi | Apache 2.0 |
 | Google ML Kit Text Recognition | Kapalı kaynak, Google APIs / ML Kit hizmet şartları (yukarıdaki §7 ek izni). Yalnız Arşiv tarama OCR'ı. Dil tanıma/çeviri yok; ses tanıma/TTS'te kullanılmaz. |
 | Vosk API (`vosk-android` 0.3.75) ve `vosk-model-small-tr-0.3` | Apache 2.0 (Alpha Cephei) |
-| sherpa-onnx 2.0.0 (JNI / ONNX Runtime) | Apache 2.0 (k2-fsa / Microsoft ONNX Runtime) |
+| sherpa-onnx 1.12.40 (JNI / ONNX Runtime) | Apache 2.0 (k2-fsa / Microsoft ONNX Runtime) |
 | Piper TTS motoru | MIT (rhasspy/piper) |
 | Piper sesi `tr_TR-fettah-medium` (fp32) | Eğitim verisi **CC0** (NabuCasa/voice-datasets); model Piper lisansıyla dağıtılır (MIT) |
 | eSpeak NG veri dosyaları (TTS ön-uç, kırpılmış `espeak-ng-data`) | GPL-3.0-or-later |

@@ -19,7 +19,7 @@ dl() {
 
 dl "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip" "$CACHE/vosk-model-small-tr-0.3.zip"
 dl "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-tr_TR-fettah-medium.tar.bz2" "$CACHE/vits-piper-tr_TR-fettah-medium.tar.bz2"
-dl "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.0/sherpa-onnx-2.0.0.aar" "$CACHE/sherpa-onnx-2.0.0.aar"
+dl "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.40/sherpa-onnx-1.12.40.aar" "$CACHE/sherpa-onnx-1.12.40.aar"
 
 # Vosk: APK'da zip olarak tutulur, ilk açılışta no_backup/voice altına açılır
 cp -a "$CACHE/vosk-model-small-tr-0.3.zip" "$ASSETS/vosk-model-small-tr-0.3.zip"
@@ -58,8 +58,8 @@ print("tts staged")
 
 PY
 
-cp -a "$CACHE/sherpa-onnx-2.0.0.aar" "$LIBS/sherpa-onnx-2.0.0.aar"
+cp -a "$CACHE/sherpa-onnx-1.12.40.aar" "$LIBS/sherpa-onnx-1.12.40.aar"
 echo "TAMAM"
 echo "vosk zip: $(du -sh "$ASSETS/vosk-model-small-tr-0.3.zip" | cut -f1)"
 echo "tts:      $(du -sh "$ASSETS/tts" | cut -f1)"
-echo "aar:      $(du -sh "$LIBS/sherpa-onnx-2.0.0.aar" | cut -f1)"
+echo "aar:      $(du -sh "$LIBS/sherpa-onnx-1.12.40.aar" | cut -f1)"
