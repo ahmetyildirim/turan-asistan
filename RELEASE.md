@@ -7,7 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.6 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.6-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.6/turan-asistan-1.5.6-arm64.apk) |
+| v1.5.7 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.7-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.7/turan-asistan-1.5.7-arm64.apk) |
+| v1.5.7 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.7.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.7/turan-asistan-1.5.7.apk) |
+| v1.5.7 Linux AppImage (x86_64, manifeste GİRMEZ) | `133GGYSgzEUqSMoX1YdBbNkpWcyddlaVl` |
+| v1.5.6 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.6-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.6/turan-asistan-1.5.6-arm64.apk) |
 | v1.5.6 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.6.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.6/turan-asistan-1.5.6.apk) |
 | v1.5.6 Linux AppImage (x86_64, manifeste GİRMEZ) | `1MbBdsHCH2BcFhTQG7pOeOauH_eovBK5i` |
 | v1.5.5 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.5-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.5/turan-asistan-1.5.5-arm64.apk) |
@@ -96,3 +99,8 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 - Sebep: `TuranTts.play()` AudioTrack tamponunu yazıp hemen `stop()+release()` çağırıyordu; ses ~0,14 sn çalıp kesiliyordu. Artık `getPlaybackHeadPosition` toplam kareye varana dek beklenir.
 - Askerî sesli yanıtlar, kural tabanlı kısa sohbet (`TuranIntent.SmallTalk`), TTS yedek bip+bildirim, konuşurken mikrofon durur.
 - Web kaynağı gerçeği `/workspace/emir-eri-turan`; `tools/sync-web.sh` `web/` klasörünü onunla ezer — web değişikliklerini orada da yap.
+
+## 1.5.7 notu (TUR-12)
+- İsteğe bağlı çevrimdışı sohbet/planlama modeli (llama.cpp JNI, `libturan_llm.so`, yalnız arm64-v8a; ARMv8.2 dotprod gerekir). Model APK'da yok; Ayarlar'dan Hugging Face'ten indirilir (SHA-256 doğrulamalı).
+- Derlemeden önce `tools/fetch-llama-cpp.sh` (llama.cpp b12904 → voice-cache/). release.sh koruması LlamaBridge sınıfını/yöntemlerini ve `lib/arm64-v8a/libturan_llm.so` dosyasını denetler.
+- Manifest: 1.5.7 / vc 14 → GitHub v1.5.7 arm64 varlığı; check-update.sh geçti.
