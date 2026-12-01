@@ -7,9 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.1 arm64 APK (güncelleyicinin indirdiği – güncel) | `1OPY_eGRsxMFLaXoByjSvAVv9ANMV-2z_` |
-| v1.5.1 tam ARM APK (elle kurulum için) | `1S2ky7XjDbrdN8wLJ2lMvVaUcqeOpeQw2` |
-| v1.5.1 Linux AppImage (x86_64, manifeste GİRMEZ) | `1Iel-6smZexQJqhusoWQLYWADAEvo_OAR` |
+| v1.5.2 arm64 APK (güncelleyicinin indirdiği – güncel) | `1mZ7lKNZ35fimi__We7wLE26tshIBzCKy` |
+| v1.5.2 tam ARM APK (elle kurulum için) | `1Ka2xaaS6jhe2sGZs-0OfgoCM8CCsH34B` |
+| v1.5.2 Linux AppImage (x86_64, manifeste GİRMEZ) | `1g9mS6qbp1g24b5DgBIxJhzZyeo2u5nEx` |
+| v1.5.1 arm64 / tam APK / AppImage (eski) | `1OPY_eGRsxMFLaXoByjSvAVv9ANMV-2z_` / `1S2ky7XjDbrdN8wLJ2lMvVaUcqeOpeQw2` / `1Iel-6smZexQJqhusoWQLYWADAEvo_OAR` |
 | v1.5.0 arm64 / tam APK / AppImage (eski) | `1hsVEfQB6gPJjxXp73BKuhh3AfSPM0Nhz` / `1bgHSG2WaL7yDcZjf4p_fw9_2yIBmNtvM` / `1b1hILP9dzYesoBnu5eOLrTaVwyam8C6E` |
 | v1.4.0 arm64 / tam APK (eski) | `1Ma99F6vicQAyAYJKACnj15KVeXdbCawX` / `1i7-_A-MuQfAEYFocWkhlaHzHQqplbi3J` |
 | v1.3.0 arm64 / tam APK (eski) | `1ObeNskON1yng_3JDncn5gdHx8Hsp_wH_` / `17fiL82lUqWBRLpCaF6xJKUQH15hD0ThK` |
