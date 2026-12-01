@@ -48,25 +48,14 @@ for name in ("tokens.txt", "MODEL_CARD"):
     p = root / name
     if p.exists(): shutil.copy2(p, tts / name)
 src = next((p for p in unpack.rglob("espeak-ng-data") if p.is_dir()), None)
-dst = tts / "espeak-ng-data"
-def want(rel):
-    s = str(rel).replace("\\", "/")
-    name = rel.name
-    if name.startswith("phon") or name in ("intonations", "config"): return True
-    if "tr" in s.lower(): return True
-    if name == "en_dict": return True
-    if s.startswith("voices/!v") or s.startswith("voices/tr"): return True
-    if rel.parent == Path(".") and not name.endswith("_dict"): return True
-    return False
+# Tam espeak-ng-data: kırpılmış kopya sherpa-onnx ön yüzünü başlatamıyordu.
 if src:
-    for p in src.rglob("*"):
-        if not p.is_file(): continue
-        rel = p.relative_to(src)
-        if want(rel):
-            dest = dst / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, dest)
+    dst = tts / "espeak-ng-data"
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
 print("tts staged")
+
 PY
 
 cp -a "$CACHE/sherpa-onnx-2.0.0.aar" "$LIBS/sherpa-onnx-2.0.0.aar"

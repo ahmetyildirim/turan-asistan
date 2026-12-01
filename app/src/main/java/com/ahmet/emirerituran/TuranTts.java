@@ -56,14 +56,14 @@ final class TuranTts {
         if (tts != null) return;
         VoiceAssets.ensure(ctx);
         File dir = VoiceAssets.ttsDir(ctx);
-        OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
-        vits.setModel(new File(dir, "fettah.onnx").getAbsolutePath());
-        vits.setTokens(new File(dir, "tokens.txt").getAbsolutePath());
-        vits.setDataDir(new File(dir, "espeak-ng-data").getAbsolutePath());
-        // daha sakin, az değişken (varsayılan 0.667 / 0.8)
-        vits.setNoiseScale(0.5f);
-        vits.setNoiseScaleW(0.6f);
-        vits.setLengthScale(1.0f);
+        // (model, lexicon, tokens, dataDir, dictDir, noiseScale, noiseScaleW, lengthScale)
+        OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig(
+                new File(dir, "fettah.onnx").getAbsolutePath(),
+                "",
+                new File(dir, "tokens.txt").getAbsolutePath(),
+                new File(dir, "espeak-ng-data").getAbsolutePath(),
+                "",
+                0.5f, 0.6f, 1.0f);
         OfflineTtsModelConfig mc = new OfflineTtsModelConfig();
         mc.setVits(vits);
         mc.setNumThreads(2);

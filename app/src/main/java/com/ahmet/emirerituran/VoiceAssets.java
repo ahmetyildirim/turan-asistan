@@ -15,7 +15,7 @@ import java.util.zip.ZipInputStream;
  * yedeklenmeyen klasöre açılır (ağ isteği yok).
  */
 final class VoiceAssets {
-    static final String VERSION = "1.5.3-fettah-medium-vosk-tr-0.3";
+    static final String VERSION = "1.5.3-fettah-medium-vosk-tr-0.3-espeak-full";
     private VoiceAssets() {}
 
     static File root(Context c) { return new File(c.getNoBackupFilesDir(), "voice"); }
