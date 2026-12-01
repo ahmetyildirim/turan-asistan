@@ -40,7 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 public class MainActivity extends Activity {
-    private static final int REQ_NOTIF = 10, REQ_VOICE = 11, REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_PICK = 14, REQ_CAMERA = 15, REQ_CMD = 16, REQ_ARCH = 17, REQ_PERM = 18, REQ_LISTEN = 19, REQ_MIC = 20, REQ_UNLOCK = 21, REQ_PDF = 22;
+    private static final int REQ_NOTIF = 10, REQ_VOICE = 11, REQ_EXPORT = 12, REQ_IMPORT = 13, REQ_PICK = 14, REQ_CAMERA = 15, REQ_CMD = 16, REQ_ARCH = 17, REQ_PERM = 18, REQ_LISTEN = 19, REQ_MIC = 20, REQ_WAKEMIC = 23, REQ_UNLOCK = 21, REQ_PDF = 22;
     // v1.5.1 uygulama kilidi
     private boolean locked = false, authBusy = false, skipLockOnce = false, promptHeld = false; private long bgAt = 0; private android.view.View lockView; private File pendingPdf;
     private VoiceInput voice;
@@ -168,6 +168,9 @@ public class MainActivity extends Activity {
         Updater.onResume(this);
         current = new WeakReference<>(this);
         Store.afterChange(this);
+        // v1.5.5: uyanma servisi yalnızca ön plandayken (Android 14'te mikrofon FGS'i buradan başlayabilir) yeniden kurulur;
+        // yeniden başlatma / süreç ölümü sonrası servis kendiliğinden gelmiyordu.
+        try { WakeWordService.sync(this); } catch (Throwable ignored) {}
         if (pageReady) js("window.__turanReload && window.__turanReload()");
         if (pageReady) js("window.__turanPermRefresh && window.__turanPermRefresh()");
     }
@@ -259,6 +262,12 @@ public class MainActivity extends Activity {
                 super.startActivityForResult(i, REQ_UNLOCK, null);
             }
         } catch (Exception e) { authBusy = false; Toast.makeText(this, "Doğrulama başlatılamadı: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+    }
+
+    /** Uygulama içi tanıma gerçekten çalışıyor mu (uyanma servisi mikrofonu bunun için bırakır). */
+    static boolean voiceActive() {
+        MainActivity a = current.get();
+        return a != null && a.voice != null && a.voice.active();
     }
 
     private String voiceSink = "voice";
@@ -388,6 +397,10 @@ public class MainActivity extends Activity {
             boolean ok = res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             String name = permAsking == null ? "" : permAsking; permAsking = null;
             js("window.__turanPerm && window.__turanPerm(" + JSONObject.quote(name) + "," + ok + ")");
+            return;
+        }
+        if (code == REQ_WAKEMIC) {   // v1.5.5: yalnızca uyanma sözcüğü için izin; uygulama içi dinlemeyi başlatma
+            try { WakeWordService.sync(this); } catch (Throwable ignored) {}
             return;
         }
         if (code == REQ_MIC) {
@@ -661,6 +674,16 @@ public class MainActivity extends Activity {
             }
         }
 
+        @JavascriptInterface public String transcribeFileGrammar(String path, String grammar) {
+            try {
+                String t = new TuranStt(MainActivity.this).transcribeFile(new java.io.File(path), grammar);
+                return new JSONObject().put("ok", true).put("text", t == null ? "" : t).toString();
+            } catch (Throwable e) {
+                try { return new JSONObject().put("ok", false).put("err", String.valueOf(e)).toString(); }
+                catch (Exception e2) { return "{\"ok\":false}"; }
+            }
+        }
+
         // ----- v1.5.1 uygulama içi ses tanıma (çevrimdışı tercihli) -----
         @JavascriptInterface public String voiceInfo() {
             try { return new JSONObject().put("sr", VoiceInput.available(MainActivity.this)).put("onDevice", true).put("engine", "vosk-tr").toString(); }
@@ -692,7 +715,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String wakeWordState() { return WakeWordService.uiState(); }
         @JavascriptInterface public void setWakeWord(boolean on) {
             if (on && Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                ui.post(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC));
+                ui.post(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_WAKEMIC));
             }
             WakeWordService.setEnabled(MainActivity.this, on);
         }

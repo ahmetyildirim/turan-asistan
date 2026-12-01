@@ -29,6 +29,8 @@ final class VoiceInput {
         });
     }
 
+    boolean active() { return stt.active(); }
+
     String mode() { return "local"; }
 
     void stop() { stt.stop(); }
