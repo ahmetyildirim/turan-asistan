@@ -28,12 +28,19 @@ final class TuranStt {
     private AudioRecord rec;
     private Model model;
     private volatile long lastMs;
+    /** Vosk modeli ağırdır; her TuranStt örneği aynı örneği paylaşır (transcribeFile sızıntısını önler). */
+    private static final Object MODEL_LOCK = new Object();
+    private static Model sharedModel;
 
     TuranStt(Context c) { ctx = c.getApplicationContext(); }
 
     synchronized void preload() throws Exception {
         VoiceAssets.ensure(ctx);
-        if (model == null) model = new Model(VoiceAssets.voskDir(ctx).getAbsolutePath());
+        if (model != null) return;
+        synchronized (MODEL_LOCK) {
+            if (sharedModel == null) sharedModel = new Model(VoiceAssets.voskDir(ctx).getAbsolutePath());
+            model = sharedModel;
+        }
     }
 
     static boolean available(Context c) { return VoiceAssets.presentInApk(c) || VoiceAssets.ready(c); }
