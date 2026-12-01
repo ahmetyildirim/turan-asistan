@@ -120,6 +120,7 @@ public class WakeWordService extends Service {
         if (enabled(this)) h.postDelayed(tick, 2000);
     }
 
+    private String lastBlock;
     private synchronized void apply() {
         if (!enabled(this)) { stopSelf(); return; }
         String block = blockReason();
@@ -128,12 +129,15 @@ public class WakeWordService extends Service {
                 // arama / hassas / ekran: yarıda bırak
                 capture.setLength(0);
             }
+            if (!block.equals(lastBlock)) android.util.Log.i("TuranWake", "duraklatıldı: " + block + " (mikrofon kapalı)");
+            lastBlock = block;
             phase = Phase.IDLE;
             stopMic();
             startFg("duraklatıldı · " + block);
             setUi("paused", block);
             return;
         }
+        if (lastBlock != null) { android.util.Log.i("TuranWake", "devam: " + lastBlock + " bitti (mikrofon açılıyor)"); lastBlock = null; }
         if (phase == Phase.PROMPT || phase == Phase.CAPTURE || phase == Phase.CONFIRM) return;
         if (phase != Phase.SPOT || !recOn) startSpot();
         else startFg("dinliyor");
@@ -146,6 +150,7 @@ public class WakeWordService extends Service {
         if (phoneCall()) return "telefon görüşmesi";
         if (gizliCall()) return "gizli hat araması";
         if (appListening && MainActivity.voiceActive()) return "uygulama dinliyor";
+        if (ChatLlm.busy()) return "Turan düşünüyor";
         if (TuranTts.externalSpeaking() || System.currentTimeMillis() - TuranTts.externalEndMs() < 600) return "Turan konuşuyor";
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             return "mikrofon izni yok";

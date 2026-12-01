@@ -42,6 +42,7 @@ V="${1:?sürüm (X.Y.Z)}"; VC="${2:?versionCode}"
 sed -i -E "s/(findProperty\('vc'\) \?: ')[0-9]+(')/\1$VC\2/; s/(findProperty\('vn'\) \?: ')[^']+(')/\1$V\2/" app/build.gradle
 grep -q "?: '$VC') as int" app/build.gradle && grep -q "?: '$V') as String" app/build.gradle || { echo "build.gradle sürümü güncellenemedi"; exit 1; }
 tools/sync-web.sh
+tools/fetch-llama-cpp.sh
 G="./gradlew --no-daemon -q -Pvn=$V -Pvc=$VC"
 $G assembleRelease;                cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V.apk"
 $G assembleRelease -Parm64 -Pslim; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V-arm64.apk"
@@ -50,11 +51,17 @@ for f in "$OUT/turan-asistan-$V.apk" "$OUT/turan-asistan-$V-arm64.apk"; do
   BADGE=$("$BT/aapt" dump badging "$f"); grep -q "versionCode='$VC' versionName='$V'" <<<"$BADGE" || { echo "Sürüm tutmuyor: $f"; exit 1; }
   SIGN=$("$BT/apksigner" verify --print-certs "$f"); grep -q "$CERT" <<<"$SIGN" || { echo "Sertifika tutmuyor: $f"; exit 1; }
   # v1.5.4: R8 yerel ses sınıflarını yeniden adlandırırsa uygulama açılışta SIGABRT ile kapanır (1.5.3 arm64).
-  python3 - "$f" <<'PYX' || { echo "R8 ses sınıflarını bozmuş: $f"; exit 1; }
+  python3 - "$f" <<'PYX' || { echo "R8 ses/sohbet sınıflarını bozmuş ya da libturan_llm.so eksik: $f"; exit 1; }
 import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1]); dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
-need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/onnx/OfflineTtsVitsModelConfig;", b"Lorg/vosk/Model;", b"Lcom/sun/jna/Native;"]
+need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/onnx/OfflineTtsVitsModelConfig;", b"Lorg/vosk/Model;", b"Lcom/sun/jna/Native;",
+        # v1.5.7: llama.cpp JNI köprüsü (yerel kod Java_com_ahmet_emirerituran_LlamaBridge_native* adlarını bekler)
+        b"Lcom/ahmet/emirerituran/LlamaBridge;", b"nativeLoad", b"nativeChat", b"nativeAbort", b"nativeFree", b"nativeStats"]
 miss = [n.decode() for n in need if n not in dex]
+if "lib/arm64-v8a/libturan_llm.so" not in z.namelist(): miss.append("lib/arm64-v8a/libturan_llm.so")
+else:
+    so = z.read("lib/arm64-v8a/libturan_llm.so")
+    miss += [s for s in ("Java_com_ahmet_emirerituran_LlamaBridge_nativeLoad", "Java_com_ahmet_emirerituran_LlamaBridge_nativeChat") if s.encode() not in so]
 sys.exit("eksik: " + ", ".join(miss) if miss else 0)
 PYX
   echo "TAMAM $(stat -c %s "$f") bayt  $f"

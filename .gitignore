@@ -55,5 +55,6 @@ PROGRESS-*.md
 
 # v1.5.3 çevrimdışı ses modelleri / büyük AAR (tools/fetch-voice-models.sh indirir)
 voice-cache/
+.cxx/
 app/src/main/assets/voice/
 app/libs/sherpa-onnx*.aar

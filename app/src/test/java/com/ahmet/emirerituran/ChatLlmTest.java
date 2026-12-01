@@ -1,0 +1,28 @@
+package com.ahmet.emirerituran;
+
+import static org.junit.Assert.*;
+
+import org.junit.Test;
+
+/** v1.5.7 isteğe bağlı sohbet modeli kataloğu: yalnız https, sabit sha256, varsayılan kapalı, önerilen Gemma. */
+public class ChatLlmTest {
+    @Test public void catalogIsPinnedAndHttps() {
+        assertTrue(ChatLlm.MODELS.length >= 1);
+        int rec = 0;
+        for (ChatLlm.Model m : ChatLlm.MODELS) {
+            assertTrue(m.id, m.url.startsWith("https://huggingface.co/"));
+            assertTrue(m.id, m.sha256.matches("[0-9a-f]{64}"));
+            assertTrue(m.id, m.size > 100_000_000L);
+            assertTrue(m.id, m.file.endsWith(".gguf") && m.url.endsWith("/" + m.file));
+            if (m.recommended) rec++;
+        }
+        assertEquals(1, rec);
+        ChatLlm.Model g = ChatLlm.byId("gemma3-1b");
+        assertNotNull(g); assertTrue(g.recommended);
+        assertEquals(806058496L, g.size);
+        assertNull("Phi-3 sunulmaz", ChatLlm.byId("phi3-mini"));
+    }
+    @Test public void personaIsMilitary() {
+        assertTrue(ChatLlm.PERSONA.contains("komutanım"));
+    }
+}

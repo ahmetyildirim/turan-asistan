@@ -1026,7 +1026,7 @@
   };
   $('btnVoice').onclick = function () { openVoice(true); };
   $('voiceMic').onclick = function () { if (listening) stopListen(); else startListen(); };
-  $('voiceClose').onclick = function () { stopListen(); pendingQ = null; $('voiceModal').classList.add('hidden'); if (N) try { N.stopSpeak(); } catch (e) {} };
+  $('voiceClose').onclick = function () { stopListen(); pendingQ = null; hidePlanCard(); $('voiceModal').classList.add('hidden'); if (N) try { N.stopSpeak(); } catch (e) {} };
   $('voiceForm').onsubmit = function (e) { e.preventDefault(); runCommand($('voiceInput').value, false); };
   function reply(msg, silent) {
     $('voiceReply').textContent = msg; $('voiceReply').classList.remove('hidden');
@@ -1173,11 +1173,132 @@
     vreply('Komutanım, ' + its.length + ' ' + title + ' görev var: ' + its.map(function (i, k) { return (k + 1) + ') ' + i.text; }).join('; ') + '. Arz ederim.', fromVoice);
     void p;
   }
+
+  // ---------- v1.5.7 planlama + isteğe bağlı çevrimdışı sohbet modeli ----------
+  var TP = window.TuranPlanner, chatSeq = 0, chatWait = {};
+  window.__chatResult = function (id, r) { var f = chatWait[id]; delete chatWait[id]; if (f) f(r); };
+  function chatInfo() { if (!N || !N.chatStatus) return {}; try { return JSON.parse(N.chatStatus()); } catch (e) { return {}; } }
+  /** Etkin ve çalışabilir model var mı? (yoksa kural tabanlı yola düşülür) */
+  function chatReady() { var c = chatInfo(); return !!(c.supported && c.active); }
+  function chatRaw(system, user, maxTok, cb, temp) {
+    var id = 'c' + (++chatSeq), done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; delete chatWait[id]; try { N.chatAbort(); } catch (e) {} cb({ ok: false, err: 'zaman aşımı' }); } }, 150000);
+    chatWait[id] = function (r) { if (done) return; done = true; clearTimeout(timer); cb(r || { ok: false, err: 'boş yanıt' }); };
+    try { N.chatAsk(id, system || '', user, maxTok || 100, temp == null ? 0.1 : temp); } catch (e) { done = true; clearTimeout(timer); delete chatWait[id]; cb({ ok: false, err: String(e) }); }
+  }
+  function askChat(text, fromVoice, p) {
+    var q = text.replace(/^\s*(sohbet|sor)\s*[:,]\s*/i, '');
+    var kind = TP.chatKind(q);
+    if (kind === 'live') { vreply(TP.LIVE_REPLY, fromVoice); return; }
+    if (kind === 'fact') { vreply(TP.FACT_REPLY, fromVoice); return; }
+    reply('🤔 Turan düşünüyor…', true);
+    var pr = TP.buildChatPrompt(q);
+    chatRaw(pr.system, pr.user, pr.maxTokens, function (r) {
+      var t = r.ok ? TP.tidyChat(r.text, q) : null;
+      if (!t) {
+        if (!r.ok) { reply('Komutanım, sohbet modeli yanıt veremedi (' + (r.err || 'boş') + '); komut telefonda işlendi.', true); if (p && p.intent === 'unknown') addNote(p.slots.text, p.slots.acil, fromVoice); return; }
+        t = 'Emredersiniz komutanım; bu konuda kesin bir şey söyleyemem. Arz ederim.';
+      }
+      reply('🤖 ' + t, true); say(t);
+      if (fromVoice && contMode) wantRelisten = false;
+    }, pr.temp);
+  }
+  // --- plan önerilerini onaylatma (değişiklik onaysız KAYDEDİLMEZ) ---
+  function hidePlanCard() { if ($('planCard')) $('planCard').classList.add('hidden'); }
+  function showPlanCard(props) {
+    if (!$('planCard')) return;
+    $('planProps').textContent = TP.describeProposals(props);
+    $('planCard').classList.remove('hidden');
+  }
+  function applyPlan(props) {
+    refresh(); var undo = [], n = 0, today = todayYmd();
+    props.forEach(function (p) {
+      if (p.op === 'due') {
+        var it = find(p.id); if (!it || it.status !== 'open' || it.rec) return;
+        undo.push({ before: clone(it) }); it.due = p.due; n++;
+      } else if (p.op === 'add') {
+        var x = Object.assign({ id: uid(), text: cap(p.text), created: new Date().toISOString(), status: 'open', closed: null }, p.due ? { due: p.due } : {}, p.detail ? { detail: p.detail } : {});
+        state.items.push(x); undo.push({ added: x.id }); n++;
+      }
+    });
+    save(); render(); void today;
+    toast('Plan uygulandı komutanım (' + n + ' değişiklik).', function () {
+      refresh(); undo.slice().reverse().forEach(function (u) {
+        if (u.added) state.items = state.items.filter(function (z) { return z.id !== u.added; }); else revert(u.before);
+      }); save(); render();
+    });
+    return n;
+  }
+  function askPlanConfirm(props, fromVoice, lead) {
+    pendingQ = { type: 'plan_apply', props: props, at: Date.now() };
+    showPlanCard(props);
+    return lead;
+  }
+  function planFinish(full, spoken, props, fromVoice) {
+    reply(full, true);
+    var ask = props && props.length;
+    if (ask) { askPlanConfirm(props, fromVoice); spoken += ' ' + props.length + ' değişiklik öneriyorum; onaylıyor musunuz komutanım?'; }
+    else { hidePlanCard(); pendingQ = null; }
+    say(spoken);
+    if (fromVoice) { wantRelisten = !!ask; if (!N) maybeRelisten(); }
+  }
+  function runPlanner(pl, fromVoice) {
+    var today = todayYmd(); refresh();
+    hidePlanCard();
+    if (pl.mode === 'breakdown') {
+      if (!pl.goal) { pendingQ = { type: 'plan_goal', at: Date.now() }; vreply('Emredin komutanım, hangi hedefi adımlara bölelim?', fromVoice, true); return; }
+      if (!chatReady()) { vreply('Komutanım, hedefi adımlara bölmek için sohbet modeli gerekli. Ayarlar → “Sohbet ve planlama modeli” bölümünden indirebilirsiniz. Arz ederim.', fromVoice); return; }
+      reply('🤔 Turan planlıyor…', true);
+      var bp = TP.buildBreakdownPrompt(pl.goal);
+      chatRaw(bp.system, bp.user, bp.maxTokens, function (r) {
+        var steps = r.ok ? TP.parseSteps(r.text, 5) : [];
+        if (steps.length < 2) { reply('Komutanım, “' + pl.goal + '” için adımlar çıkarılamadı' + (r.ok ? '' : ' (' + (r.err || '') + ')') + '. Hedefi biraz daha açık yazarak tekrar deneyin. Arz ederim.', true); say('Komutanım, adımlar çıkarılamadı. Hedefi daha açık söyleyin.'); return; }
+        var props = TP.breakdownProposals(pl.goal, steps, today);
+        planFinish('Komutanım, “' + pl.goal + '” hedefini ' + steps.length + ' adıma böldüm:\n' + TP.describeProposals(props), 'Komutanım, ' + pl.goal + ' hedefini ' + steps.length + ' adıma böldüm. Birinci adım: ' + steps[0] + '.', props, fromVoice);
+      }, bp.temp);
+      return;
+    }
+    var plan = pl.mode === 'first' ? TP.first(state.items, today) : pl.mode === 'plan_week' ? TP.planWeek(state.items, today) : TP.planDay(state.items, today);
+    var rule = TP.render(plan, today), props = plan.mode === 'first' ? [] : plan.proposals;
+    var hasData = plan.mode === 'first' ? !!plan.pick : plan.mode === 'plan_day' ? plan.picks.length > 0 : plan.total > 0;
+    if (!hasData || !chatReady()) { planFinish(rule, TP.speak(plan), props, fromVoice); return; }
+    reply('🤔 Turan planı hazırlıyor…', true);
+    var pr = TP.buildPrompt(plan);
+    chatRaw(pr.system, pr.user, pr.maxTokens, function (r) {
+      var nar = r.ok ? TP.tidyNarrative(String(r.text).split(/\n/)[0]) : '';
+      // Doğrulama: görev adları dışında ad/sayı geçerse model metni gösterilmez, kural tabanlı metne düşülür
+      var g = nar ? TP.grounded(nar, TP.planNames(plan)) : { ok: false };
+      if (!nar || !g.ok) { if (nar) console.log('plan doğrulaması reddetti: ' + g.unknown.join(',')); planFinish(rule, TP.speak(plan), props, fromVoice); return; }
+      var list = plan.mode === 'first' ? '▶ ' + plan.pick.text + (plan.pick.why ? ' — ' + plan.pick.why : '') : rule.split('\n').slice(1).join('\n');
+      planFinish('🤖 ' + nar + '\n\n' + list, nar, props, fromVoice);
+    }, pr.temp);
+  }
+  function planAnswer(raw, fromVoice) {
+    var q = pendingQ, a = TI.parseAnswer(String(raw).replace(/\bkomutanım\b/ig, '').replace(/\buygula\b/ig, 'onayla').replace(/\s+/g, ' ').trim(), 1);
+    if (q.type === 'plan_goal') {
+      pendingQ = null; var g = TI.clean(raw);
+      if (!g || /^(vazgeç|iptal|boş ver)$/i.test(g)) { vreply('Emredersiniz komutanım, vazgeçildi.', fromVoice); return true; }
+      runPlanner({ mode: 'breakdown', goal: cap(g) }, fromVoice); return true;
+    }
+    if (a.yes) { pendingQ = null; hidePlanCard(); var n = applyPlan(q.props); vreply('Emredersiniz komutanım, plan uygulandı (' + n + ' değişiklik). Arz ederim.', fromVoice); return true; }
+    if (a.no) { pendingQ = null; hidePlanCard(); vreply('Emredersiniz komutanım, değişiklik yapılmadı.', fromVoice); return true; }
+    vreply('Komutanım, onaylıyor musunuz? “Evet” ya da “hayır” deyin.', fromVoice, true); return true;
+  }
+  if ($('planYes')) $('planYes').onclick = function () { if (pendingQ && pendingQ.type === 'plan_apply') { var q = pendingQ; pendingQ = null; hidePlanCard(); var n = applyPlan(q.props); reply('Emredersiniz komutanım, plan uygulandı (' + n + ' değişiklik). Arz ederim.'); } };
+  if ($('planNo')) $('planNo').onclick = function () { pendingQ = null; hidePlanCard(); reply('Emredersiniz komutanım, değişiklik yapılmadı.', true); };
+  window.__turanPlanner = { run: runPlanner, apply: applyPlan }; // test için
+
   var HELP = 'Komutanım, şunları çevrimdışı yapabilirim: “şu görevi kaydet”, “yarın toner sayımı görevi ekle”, “toner sayımını tamamladık kapat”, “not al: …”, ' +
-    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”. Arz ederim.';
+    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”, “bugünkü planımı hazırla”, “haftalık plan yap”, “önce hangisini yapayım”, “… hedefini adımlara böl” (plan için sohbet modeli gerekir). Arz ederim.';
   function handlePending(raw, fromVoice) {
     var q = pendingQ; if (!q) return false;
-    if (Date.now() - q.at > 90000) { pendingQ = null; return false; }
+    if (Date.now() - q.at > (q.type === 'plan_apply' ? 600000 : 90000)) { pendingQ = null; hidePlanCard(); return false; }
+    if (q.type === 'plan_apply' || q.type === 'plan_goal') {
+      var npp = TI.parse(raw, {});
+      var NEWP = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
+      if (NEWP[npp.intent] || TP.detect(raw)) { pendingQ = null; hidePlanCard(); return false; }
+      return planAnswer(raw, fromVoice);
+    }
     // Bekleyen soruya cevap yerine açık bir yeni komut geldiyse soruyu bırak, komutu işle
     var np = TI.parse(raw, {});
     var NEWCMD = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
@@ -1214,6 +1335,8 @@
       else reply('Komutanım, Gizli Hat yalnızca Android uygulamasında. Arz ederim.');
       return;
     }
+    var pln = TP && TP.detect(r0);
+    if (pln) { stopListen(); runPlanner(pln, fromVoice); return; }
     if (forceCloud) { askCloud(r0.replace(/^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i, ''), fromVoice, p, true); return; }
     // İletişim komutları (ara / mesaj / arşive sor) — çevrimdışı çözümleyici tanımadığında
     if (window.TuranComm && (p.intent === 'unknown' || p.intent === 'research') && !/hat[ıi]rlat/i.test(r0)) {
@@ -1224,6 +1347,12 @@
     if (p.intent === 'unknown' && TI.SmallTalk) {
       var stk = TI.SmallTalk.reply(r0, { now: Date.now(), openCount: openItems().length, seed: Math.floor(Date.now() / 1000) });
       if (stk) { vreply(stk, fromVoice); return; }
+    }
+    // v1.5.7: soru biçimli cümleler (araştır denmeden) — anlık bilgi: kural yanıtı; sohbet/öğüt: etkin çevrimdışı model; genel bilgi: araştır (eskisi gibi)
+    if (TP && ((p.intent === 'research' && !/(^|\s)(araştır|internette ara|webde ara|web'de ara|google'?la|hakkında araştırma yap|hakkında bilgi ver)/i.test(r0)) || (p.intent === 'unknown' && TP.looksLikeChat(r0)))) {
+      var ck = TP.chatKind(r0);
+      if (ck === 'live') { vreply(TP.LIVE_REPLY, fromVoice); return; }
+      if (ck === 'chat' && chatReady()) { askChat(r0, fromVoice, p); return; }
     }
     var sl = p.slots;
     switch (p.intent) {
@@ -1249,6 +1378,11 @@
     }
     if (p.localOnly) { vreply('Komutanım, bu komut yalnız cihazda işlenir ve buluta gönderilmez. Arz ederim.', fromVoice); return; }
     // Tanınmayan / serbest istek: bulut açıksa ona sor, değilse (v1.4 davranışı) not al
+    // v1.5.7: etkin çevrimdışı sohbet modeli varsa, serbest soru/sohbet ona gider (görev/not cümleleri değil)
+    if (p.intent === 'unknown' && TP && TP.looksLikeChat(r0)) {
+      if (TP.chatKind(r0) === 'live') { vreply(TP.LIVE_REPLY, fromVoice); return; }
+      if (chatReady()) { askChat(r0, fromVoice, p); return; }
+    }
     if (cloudReady()) { askCloud(r0, fromVoice, p); return; }
     addNote(sl.text, sl.acil, fromVoice);
   }
@@ -1831,6 +1965,51 @@
     window.__turanTekmil = function (ok, name) { $('tekmilStatus').textContent = ok ? '📄 ' + name + ' hazır.' : 'Rapor hazırlanamadı: ' + name; if (ok) setTimeout(function () { $('tekmilModal').classList.add('hidden'); }, 1200); };
   } else { $('szBanner').classList.add('hidden'); }
 
+
+  // ---- Ayarlar: sohbet modeli seçici ----
+  var chatTimer = null;
+  function fmtGb(mb) { return mb >= 1000 ? (mb / 1000).toFixed(2).replace(/0$/, '').replace('.', ',') + ' GB' : mb + ' MB'; }
+  function fillChat() {
+    if (!$('chatCard') || !N || !N.chatStatus) { if ($('chatCard')) $('chatCard').classList.add('hidden'); return; }
+    var c = chatInfo(), busyDl = false, h = '';
+    (c.models || []).forEach(function (m) {
+      var on = c.active === m.id;
+      h += '<div class="card" style="margin:8px 0" data-m="' + esc(m.id) + '"><b>' + esc(m.name) + '</b>' + (m.recommended ? ' <span class="tag">⭐ önerilen</span>' : '') + (on ? ' <span class="tag">✔ kullanılıyor</span>' : '') +
+        '<div class="muted small">İndirme ' + fmtGb(m.sizeMb) + ' · çalışırken ≈' + fmtGb(m.ramMb) + ' bellek · ' + esc(m.note) + '</div>';
+      if (!m.ramOk) h += '<div class="muted small">⚠ Bu telefonun belleği (' + fmtGb(c.totalRamMb || 0) + ') bu model için sınırda; yavaş çalışabilir ya da yüklenemeyebilir.</div>';
+      if (m.downloading) {
+        busyDl = true;
+        h += '<progress max="' + m.total + '" value="' + m.done + '" style="width:100%"></progress><div class="muted small">' + fmtGb(Math.round(m.done / 1e6)) + ' / ' + fmtGb(m.sizeMb) + '</div><button class="wide" data-act="cancel">İndirmeyi durdur</button>';
+      } else if (m.installed) {
+        h += '<div class="actions">' + (on ? '' : '<button class="primary" data-act="use">Kullan</button>') + '<button data-act="del">Sil</button></div>';
+      } else {
+        if (m.error && m.error !== 'iptal') h += '<div class="small" style="color:#b00020">İndirme hatası: ' + esc(m.error) + '</div>';
+        if (m.partMb) h += '<div class="muted small">Yarım indirme var (' + fmtGb(m.partMb) + '); kaldığı yerden devam eder.</div>';
+        h += '<button class="primary wide" data-act="dl">' + (m.partMb ? 'İndirmeye devam et' : 'İndir (' + fmtGb(m.sizeMb) + ')') + '</button>';
+      }
+      h += '</div>';
+    });
+    $('chatModels').innerHTML = h;
+    $('chatOff').classList.toggle('hidden', !c.active);
+    $('chatStatus').textContent = !c.libOk ? 'Bu sürümde/telefonda sohbet motoru yok (yalnız 64 bit ARM desteklenir); Turan kural tabanlı sohbetle çalışır.'
+      : !c.cpuOk ? 'Bu telefonun işlemcisi sohbet motoru için eski (ARMv8.2 dotprod gerekir); Turan kural tabanlı sohbetle çalışır.'
+      : c.active ? '✔ Açık: ' + ((c.models || []).filter(function (m) { return m.id === c.active; })[0] || {}).name + (c.busy ? ' · şu an düşünüyor…' : '')
+      : 'Kapalı: Turan kural tabanlı küçük sohbet ve kural tabanlı planla çalışır.';
+    clearTimeout(chatTimer);
+    if (busyDl) chatTimer = setTimeout(fillChat, 1000);
+  }
+  if ($('chatModels')) $('chatModels').onclick = function (e) {
+    var b = e.target.closest('button[data-act]'); if (!b) return;
+    var id = b.closest('[data-m]').dataset.m, act = b.dataset.act;
+    if (act === 'dl') { var err = N.chatDownload(id); if (err) toast(err); }
+    else if (act === 'cancel') N.chatCancel();
+    else if (act === 'use') { N.chatSelect(id); toast('Sohbet modeli açıldı komutanım.'); }
+    else if (act === 'del') { if (!confirm('Model dosyası silinsin mi? İsterseniz yeniden indirebilirsiniz.')) return; N.chatDelete(id); toast('Model silindi.'); }
+    setTimeout(fillChat, 400);
+  };
+  if ($('chatOff')) $('chatOff').onclick = function () { N.chatSelect(''); toast('Sohbet modeli kapatıldı komutanım.'); setTimeout(fillChat, 300); };
+  if (N && N.chatStatus) document.querySelector('.tabs button[data-view=settings]').addEventListener('click', fillChat);
+
   // ---------- Başlat ----------
   function route(url) {
     var v = new URLSearchParams((url || location.search).split('?')[1] || '').get('view');
@@ -1846,7 +2025,7 @@
   window.__turanRoute = function (v) { refresh(); render(); route('?view=' + v); };
   window.__turanReload = function () { refresh(); render(); if (N) { renderSZ(); fillLock(); } notifStatus(); checkDue(true); if (N) { if ($('view-arsiv').classList.contains('active')) renderArsiv(); } };
   load(); if (N) { cleanupOrphans(); save(); } render(); fillSched(); notifStatus(); renderGLinks(); fillAi(); applyTheme(); renderHist();
-  if (N) { fillComm(); fillLock(); renderSZ(); try { N.archiveKick(); } catch (e) {} }
+  if (N) { fillComm(); fillLock(); renderSZ(); fillChat(); try { N.archiveKick(); } catch (e) {} }
   if (!route()) checkDue(true);
   setInterval(function () { checkDue(false); renderNext(); }, 20000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { checkDue(true); renderNext(); } });

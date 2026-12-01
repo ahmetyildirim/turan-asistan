@@ -214,6 +214,16 @@
       <p class="muted small">Varsayılan olarak <b>kapalıdır</b>; görev kaydetme/kapatma, not, hatırlatıcı, listeleme ve ayarlar her zaman telefonda çevrimdışı çalışır. Açarsanız yalnızca Turan'ın tanımadığı istekler ve “buluta sor: …” komutları yukarıdaki servise gider; gönderilen bağlam <b>yalnızca açık görevlerin metni/tarihi ve birkaç ayardır</b>. <b>Gizli Hat verisi (kişiler, 0x kimlikleri, mesajlar, onion adresleri, arama bilgisi) hiçbir koşulda gönderilmez</b>; Gizli Hat'tan söz eden istekler buluta hiç çıkmaz ve bulut, Gizli Hat ekranlarını açamaz. Bulut kullanıldığında yanıtın başında ☁️ işareti görünür. İnternet ya da anahtar yoksa komut çevrimdışı işlenir.</p>
     </div>
 
+    <h2 class="native-only">Sohbet ve planlama modeli (isteğe bağlı)</h2>
+    <div class="card native-only" id="chatCard">
+      <p class="muted small">Varsayılan olarak <b>kapalıdır</b>. Aşağıdan bir model indirirseniz Turan serbest sorulara kısa, askerî üslupla yanıt verir; görevlerinizden <b>günlük/haftalık plan</b> ve <b>“önce hangisi”</b> önerisi hazırlar; bir hedefi <b>adımlara böler</b>. Plan, görevlerin öncelik, son tarih ve Acil/Önemli matrisi bilgisinden hesaplanır. Görevlerde yapılacak her değişiklik <b>önce size gösterilir, siz onaylamadan kaydedilmez</b> (geri alınabilir). Model yalnızca telefonunuzda çalışır; sorularınız ve görevleriniz hiçbir yere gönderilmez. Ağ yalnızca model dosyasını indirirken kullanılır (hassas bölgede indirme kapalıdır). Model yokken Turan kural tabanlı küçük sohbet ve kural tabanlı planla çalışmaya devam eder.</p>
+      <p id="chatStatus" class="muted small"></p>
+      <div id="chatModels"></div>
+      <button id="chatOff" class="wide hidden">Sohbet modelini kapat (indirilen dosya kalır)</button>
+      <p class="muted small">İndirme büyüktür: <b>Wi-Fi</b> önerilir; kesilirse kaldığı yerden devam eder. İndirilen dosyanın SHA-256 özeti doğrulanır. Kullanmadığınızda model 90 saniye sonra bellekten bırakılır. Gemma 3 lisansı: Gemma Kullanım Koşulları; Qwen2.5: Apache 2.0. Denenen ama sunulmayan: Phi-3 mini (2,4 GB, Türkçesi bozuk, 2 GB belleğe sığmaz).</p>
+      <p class="muted small">Örnekler: “bugünkü planımı hazırla” · “haftalık plan yap” · “önce hangisini yapayım” · “yıllık bakım raporu hedefini adımlara böl” · “bana moral ver”</p>
+    </div>
+
     <h2>Güvenlik</h2>
     <div class="card" id="secCard">
       <label class="row native-only"><input type="checkbox" id="lockOn"> 🔒 Uygulama kilidi (parmak izi/yüz; yoksa telefonun PIN/deseni)</label>
@@ -478,7 +488,8 @@
       <input type="range" id="vrRange" min="50" max="200" step="5" value="100" aria-label="Konuşma hızı">
       <label class="row"><input type="checkbox" id="vrSession"> Yalnız bu oturum</label>
     </div>
-    <div id="voiceReply" class="banner hidden"></div>
+    <div id="voiceReply" class="banner hidden" style="white-space:pre-line"></div>
+    <div id="planCard" class="banner hidden"><b>Önerilen değişiklikler (onayınız olmadan kaydedilmez)</b><div id="planProps" class="small" style="white-space:pre-line;margin:6px 0"></div><div class="actions"><button type="button" id="planNo">Vazgeç</button><button type="button" id="planYes" class="primary">Onayla ve uygula</button></div></div>
     <p class="muted small">Örnek: “Turan, şu görevi kaydet” · “Yarın toner sayımı görevi ekle” · “Toner sayımını tamamladık kapat” · “Not al: rapor hazırlanacak” · “Yarın 10'da Mehmet'i aramayı hatırlat” · “Bugün ne var” · “Koyu temaya geç” · “Yardım” · “Araştır: …” · “Ahmet'i ara” · “Mehmet'e evde olduğumu mesaj at” · “Arşive sor: …” · “Gizli hattı aç”</p>
     <div class="actions">
       <button type="button" id="voiceClose">Kapat</button>
@@ -518,6 +529,7 @@
 <script src="sched.js"></script>
 <script src="comm.js"></script>
 <script src="tasks.js"></script>
+<script src="planner.js"></script>
 <script src="intent.js"></script>
 <script src="app.js"></script>
 </body>

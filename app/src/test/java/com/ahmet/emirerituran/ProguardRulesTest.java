@@ -14,5 +14,6 @@ public class ProguardRulesTest {
         assertTrue(r.contains("-keep class com.k2fsa.sherpa.onnx.** { *; }"));
         assertTrue(r.contains("-keep class org.vosk.** { *; }"));
         assertTrue(r.contains("-keep class com.sun.jna.** { *; }"));
+        assertTrue(r.contains("-keep class com.ahmet.emirerituran.LlamaBridge { *; }"));
     }
 }

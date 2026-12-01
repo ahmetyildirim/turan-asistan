@@ -8,8 +8,8 @@ android {
         applicationId "com.ahmet.emirerituran"
         minSdk 24
         targetSdk 34
-        versionCode((project.findProperty('vc') ?: '13') as int)
-        versionName((project.findProperty('vn') ?: '1.5.6') as String)
+        versionCode((project.findProperty('vc') ?: '14') as int)
+        versionName((project.findProperty('vn') ?: '1.5.7') as String)
         // Telefon sürümü: ARM; emülatör testi için -Pemu ile x86_64
         // Güncelleme bildirimi (Drive'daki turan-guncelleme.json; kimliği sabit). -PupdateUrl=… ile test için değiştirilebilir.
         // Gizli Hat ekranında FLAG_SECURE (ekran görüntüsü engeli). Yalnız emülatör testinde -PgzTestShots ile kapatılır.
@@ -17,7 +17,11 @@ android {
         buildConfigField 'String', 'UPDATE_MANIFEST_URL', '"' + (project.findProperty('updateUrl') ?: 'https://drive.usercontent.google.com/download?id=1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86&export=download&confirm=t') + '"'
         manifestPlaceholders = [cleartext: project.hasProperty('emu') ? 'true' : 'false']
         ndk { abiFilters.addAll(project.hasProperty('emu') ? ['x86_64'] : (project.hasProperty('arm64') ? ['arm64-v8a'] : ['arm64-v8a', 'armeabi-v7a'])) }
+        // v1.5.7 isteğe bağlı sohbet modeli (llama.cpp JNI): yalnız 64 bit ABI'ler; armeabi-v7a'da kütüphane yok → özellik kapalı kalır
+        externalNativeBuild { cmake { abiFilters.addAll(project.hasProperty('emu') ? ['x86_64'] : ['arm64-v8a']); arguments '-DANDROID_STL=c++_static'; cppFlags '-O2' } }
     }
+    ndkVersion '27.2.12479018'
+    externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.31.1' } }
     // İmza bilgileri koda yazılmaz: kök dizindeki keystore.properties (git'e girmez) ya da ortam değişkenleri
     // TURAN_STORE_FILE / TURAN_STORE_PASSWORD / TURAN_KEY_ALIAS / TURAN_KEY_PASSWORD. Örnek: keystore.properties.example
     def ks = new Properties()
@@ -66,7 +70,7 @@ android {
 // Web arayüzünü her derlemede assets/www'ye kopyala
 tasks.register('copyWeb', Copy) {
     // Web arayüzünün kaynağı depodaki web/ klasörü; -PwebDir=/yol ile değiştirilebilir
-    from(project.findProperty('webDir') ?: rootProject.file('web')) { include 'index.html', 'style.css', 'app.js', 'sched.js', 'comm.js', 'intent.js', 'tasks.js', 'gizli.html', 'gizli.css', 'gizli.js', 'manifest.json', 'icons/**' }
+    from(project.findProperty('webDir') ?: rootProject.file('web')) { include 'index.html', 'style.css', 'app.js', 'sched.js', 'comm.js', 'intent.js', 'tasks.js', 'planner.js', 'gizli.html', 'gizli.css', 'gizli.js', 'manifest.json', 'icons/**' }
     into "$projectDir/src/main/assets/www"
 }
 preBuild.dependsOn copyWeb

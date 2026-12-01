@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
         applyLockPrefs();
         if (AppLock.enabled(this)) { locked = true; showLock(true); }
         SecureZone.refresh(this);
+        if (!BuildConfig.GZ_SECURE) WebView.setWebContentsDebuggingEnabled(true); // yalnız emülatör test derlemesi (-PgzTestShots)
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -752,6 +753,23 @@ public class MainActivity extends Activity {
                 }
                 js("window.__cloudResult && window.__cloudResult(" + JSONObject.quote(reqId) + "," + out + ")");
             }).start();
+        }
+
+        // ----- v1.5.7 isteğe bağlı çevrimdışı sohbet/planlama modeli (Ayarlar'dan indirilir; varsayılan kapalı) -----
+        @JavascriptInterface public String chatStatus() { return ChatLlm.status(MainActivity.this).toString(); }
+        @JavascriptInterface public String chatDownload(String id) { return ChatLlm.download(MainActivity.this, id); }
+        @JavascriptInterface public void chatCancel() { ChatLlm.cancel(); }
+        @JavascriptInterface public void chatDelete(String id) { ChatLlm.delete(MainActivity.this, id); }
+        @JavascriptInterface public void chatSelect(String id) { ChatLlm.select(MainActivity.this, id == null ? "" : id); }
+        @JavascriptInterface public void chatAbort() { ChatLlm.abort(); }
+        @JavascriptInterface public void chatAsk(final String reqId, final String system, final String user, final int maxTokens, final double temp) {
+            // Üretim sürerken mikrofon açık kalmasın (uyanma servisi de ChatLlm.busy() ile durur)
+            ui.post(() -> { try { if (voice != null && voice.active()) { voice.stop(); js("window.__turanVoicePaused && window.__turanVoicePaused()"); } } catch (Throwable ignored) {} });
+            ChatLlm.ask(MainActivity.this, system, user, maxTokens, (float) temp, (ok, text, err, stats) -> {
+                JSONObject o = new JSONObject();
+                try { o.put("ok", ok).put("text", text).put("err", err); o.put("stats", new JSONObject(stats == null || stats.isEmpty() ? "{}" : stats)); } catch (Exception ignored) {}
+                js("window.__chatResult && window.__chatResult(" + JSONObject.quote(reqId) + "," + o + ")");
+            });
         }
 
         @JavascriptInterface public void stopSpeak() { ui.post(() -> { if (tts != null) tts.stop(); }); }
