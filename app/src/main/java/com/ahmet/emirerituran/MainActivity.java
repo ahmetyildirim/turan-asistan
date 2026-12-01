@@ -11,8 +11,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
-import android.speech.RecognizerIntent;
-import android.speech.tts.TextToSpeech;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -56,8 +54,7 @@ public class MainActivity extends Activity {
     static WeakReference<MainActivity> current = new WeakReference<>(null);
 
     private WebView web;
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
+    private TuranTts tts;
     private String pendingExport = null;
     private String pendingView = null;
     private boolean pageReady = false;
@@ -77,6 +74,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         if (b != null) { pickTarget = b.getString("pickTarget", "new"); cameraPath = b.getString("cameraPath"); archTarget = b.getLong("archTarget", 0); listenTag = b.getString("listenTag", ""); }
         current = new WeakReference<>(this);
+        tts = new TuranTts(this);
+        tts.preload(null, null);
         Store.ensureChannel(this);
         XWipe.beforeWebView(this);   // v1.5.1: X özelliği kaldırıldı; kalan X oturum/önbellek verisi bir kez silinir
         web = new WebView(this);
@@ -184,7 +183,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (voice != null) voice.stop();
-        if (tts != null) tts.shutdown();
+        WakeWordService.setAppListening(false);
+        if (tts != null) tts.release();
         super.onDestroy();
     }
 
@@ -199,11 +199,7 @@ public class MainActivity extends Activity {
         if (v.matches("[a-z]+")) js("window.__turanRoute && window.__turanRoute('" + v + "')");
     }
 
-    private final android.speech.tts.UtteranceProgressListener ttsDone = new android.speech.tts.UtteranceProgressListener() {
-        @Override public void onStart(String id) {}
-        @Override public void onDone(String id) { js("window.__turanSpoke && window.__turanSpoke()"); }
-        @Override public void onError(String id) { js("window.__turanSpoke && window.__turanSpoke()"); }
-    };
+    private void ttsFinished() { js("window.__turanSpoke && window.__turanSpoke()"); }
 
     // ---------- v1.5.1 uygulama kilidi (biyometrik → cihaz PIN/desen yedeği) ----------
     @Override public void startActivityForResult(Intent i, int code, Bundle o) { if (code != REQ_UNLOCK) skipLockOnce = true; super.startActivityForResult(i, code, o); }
@@ -264,16 +260,25 @@ public class MainActivity extends Activity {
         } catch (Exception e) { authBusy = false; Toast.makeText(this, "Doğrulama başlatılamadı: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
 
-    private void startVoice() {
-        if (voice != null) voice.offlineOnly = SecureZone.on(this);
+    private String voiceSink = "voice";
+    private void startVoice() { startVoice("voice"); }
+    private void startVoice(String sink) {
+        voiceSink = sink == null ? "voice" : sink;
         if (voice == null) voice = new VoiceInput(this, new VoiceInput.Cb() {
             @Override public void partial(String t) { js("window.__turanPartial && window.__turanPartial(" + JSONObject.quote(t) + ")"); }
             @Override public void result(String t, String err, String mode) {
-                js("window.__turanVoice && window.__turanVoice(" + JSONObject.quote(t == null ? "" : t) + "," + (err == null ? "null" : JSONObject.quote(err)) + "," + JSONObject.quote(mode) + ")");
+                String text = t == null ? "" : t;
+                if ("heard".equals(voiceSink))
+                    js("window.__turanHeard && window.__turanHeard(" + JSONObject.quote(listenTag) + "," + JSONObject.quote(text) + ")");
+                else if ("command".equals(voiceSink))
+                    js("window.__turanCommand && window.__turanCommand(" + JSONObject.quote(text) + "," + (err == null ? "null" : JSONObject.quote(err)) + ")");
+                else
+                    js("window.__turanVoice && window.__turanVoice(" + JSONObject.quote(text) + "," + (err == null ? "null" : JSONObject.quote(err)) + "," + JSONObject.quote(mode) + ")");
             }
             @Override public void state(String st) { js("window.__turanVoiceState && window.__turanVoiceState(" + JSONObject.quote(st) + ")"); }
         });
-        voice.offlineOnly = SecureZone.on(this);
+        WakeWordService.setAppListening(true);
+        WakeWordService.sync(this);
         voice.start();
     }
 
@@ -351,6 +356,11 @@ public class MainActivity extends Activity {
     static void notifyStateChanged() {
         MainActivity a = current.get();
         if (a != null && a.pageReady) a.js("window.__turanReload && window.__turanReload()");
+    }
+
+    static void wakeUi(String st, String detail) {
+        MainActivity a = current.get();
+        if (a != null && a.pageReady) a.js("window.__turanWake && window.__turanWake(" + org.json.JSONObject.quote(st) + "," + org.json.JSONObject.quote(detail == null ? "" : detail) + ")");
     }
 
     // ---------- İlk açılış izin akışı ----------
@@ -491,15 +501,7 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        if (req == REQ_LISTEN) {
-            String t = "";
-            if (res == RESULT_OK && data != null) {
-                ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                if (r != null && !r.isEmpty()) t = r.get(0);
-            }
-            js("window.__turanHeard && window.__turanHeard(" + JSONObject.quote(listenTag) + "," + JSONObject.quote(t) + ")");
-            return;
-        }
+        if (req == REQ_LISTEN) { return; }
         if (req == REQ_CAMERA) {
             final String path = cameraPath; cameraPath = null;
             if (res != RESULT_OK || path == null) return;
@@ -516,18 +518,9 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        if (req == REQ_CMD) {
-            String t = "";
-            if (res == RESULT_OK && data != null) {
-                ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                if (r != null && !r.isEmpty()) t = r.get(0);
-            }
-            js("window.__turanCommand && window.__turanCommand(" + JSONObject.quote(t) + ")");
+        if (req == REQ_CMD) { return; }
+        if (req == REQ_VOICE) {
             return;
-        }
-        if (req == REQ_VOICE && res == RESULT_OK && data != null) {
-            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (r != null && !r.isEmpty()) js("window.__turanVoice(" + JSONObject.quote(r.get(0)) + ")");
         } else if (req == REQ_EXPORT && res == RESULT_OK && data != null && pendingExport != null) {
             final String json = pendingExport; final Uri dest = data.getData(); pendingExport = null;
             io.execute(() -> {
@@ -624,30 +617,40 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void listen() {
             ui.post(() -> {
-                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
-                i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Komutanım, not alınacak konuyu söyleyin");
-                try { startActivityForResult(i, REQ_VOICE); }
-                catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, "Bu telefonda ses tanıma bulunamadı.", Toast.LENGTH_LONG).show(); }
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC); return;
+                }
+                startVoice("voice");
             });
         }
 
         @JavascriptInterface public void speak(final String text) {
             ui.post(() -> {
-                if (tts == null) {
-                    tts = new TextToSpeech(MainActivity.this, st -> {
-                        ttsReady = st == TextToSpeech.SUCCESS;
-                        if (ttsReady) { tts.setLanguage(Store.TR); tts.setSpeechRate(0.95f); tts.setOnUtteranceProgressListener(ttsDone); tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "arz"); }
-                        else Toast.makeText(MainActivity.this, "Sesli okuma kullanılamıyor.", Toast.LENGTH_LONG).show();
-                    });
-                } else if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "arz");
+                if (tts == null) tts = new TuranTts(MainActivity.this);
+                tts.speak(text, MainActivity.this::ttsFinished);
             });
+        }
+        @JavascriptInterface public void setSpeechRate(String r) {
+            float v = 1f;
+            try { v = Float.parseFloat(String.valueOf(r).replace(',', '.')); } catch (Exception ignored) {}
+            if (tts == null) tts = new TuranTts(MainActivity.this);
+            tts.setRate(v);
+        }
+        @JavascriptInterface public String speechRate() { return tts == null ? "1.0" : String.valueOf(tts.rate()); }
+        @JavascriptInterface public String transcribeFile(String path) {
+            try {
+                java.io.File f = new java.io.File(path);
+                String t = new TuranStt(MainActivity.this).transcribeFile(f);
+                return new JSONObject().put("ok", true).put("text", t == null ? "" : t).toString();
+            } catch (Exception e) {
+                try { return new JSONObject().put("ok", false).put("err", String.valueOf(e.getMessage())).toString(); }
+                catch (Exception e2) { return "{\"ok\":false}"; }
+            }
         }
 
         // ----- v1.5.1 uygulama içi ses tanıma (çevrimdışı tercihli) -----
         @JavascriptInterface public String voiceInfo() {
-            try { return new JSONObject().put("sr", VoiceInput.available(MainActivity.this)).put("onDevice", VoiceInput.onDeviceAvailable(MainActivity.this)).toString(); }
+            try { return new JSONObject().put("sr", VoiceInput.available(MainActivity.this)).put("onDevice", true).put("engine", "vosk-tr").toString(); }
             catch (Exception e) { return "{}"; }
         }
         @JavascriptInterface public void voiceStart() {
@@ -658,7 +661,7 @@ public class MainActivity extends Activity {
                 startVoice();
             });
         }
-        @JavascriptInterface public void voiceStop() { ui.post(() -> { if (voice != null) voice.stop(); }); }
+        @JavascriptInterface public void voiceStop() { ui.post(() -> { if (voice != null) voice.stop(); WakeWordService.setAppListening(false); WakeWordService.sync(MainActivity.this); }); }
 
         // ----- v1.5.1 bulut komut katmanı (isteğe bağlı, varsayılan KAPALI; Gizli Hat verisine erişimi yoktur) -----
         @JavascriptInterface public String cloudStatus() {
@@ -672,6 +675,15 @@ public class MainActivity extends Activity {
         // ----- v1.5.1 hassas bölge modu -----
         @JavascriptInterface public boolean secureZone() { return SecureZone.on(MainActivity.this); }
         @JavascriptInterface public void setSecureZone(boolean on) { SecureZone.set(MainActivity.this, on); }
+        @JavascriptInterface public boolean wakeWord() { return WakeWordService.enabled(MainActivity.this); }
+        @JavascriptInterface public String wakeWordState() { return WakeWordService.uiState(); }
+        @JavascriptInterface public void setWakeWord(boolean on) {
+            if (on && Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                ui.post(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC));
+            }
+            WakeWordService.setEnabled(MainActivity.this, on);
+        }
+
 
         // ----- v1.5.1 uygulama kilidi -----
         @JavascriptInterface public String lockInfo() {
@@ -737,12 +749,10 @@ public class MainActivity extends Activity {
         // ----- Sesli komut -----
         @JavascriptInterface public void listenCommand() {
             ui.post(() -> {
-                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
-                i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Emredin komutanım");
-                try { startActivityForResult(i, REQ_CMD); }
-                catch (ActivityNotFoundException e) { js("window.__turanCommand && window.__turanCommand('', 'nomic')"); }
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC); return;
+                }
+                startVoice("command");
             });
         }
 
@@ -1011,11 +1021,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void listenTo(final String tag) {
             ui.post(() -> {
                 listenTag = tag == null ? "" : tag;
-                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR").putExtra(RecognizerIntent.EXTRA_PROMPT, "Komutanım, sorunuzu söyleyin");
-                try { startActivityForResult(i, REQ_LISTEN); }
-                catch (Exception e) { Toast.makeText(MainActivity.this, "Ses tanıma bulunamadı.", Toast.LENGTH_LONG).show(); }
+                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC); return;
+                }
+                startVoice("heard");
             });
         }
 

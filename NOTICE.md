@@ -18,5 +18,11 @@ If you modify this Program, or any covered work, by linking or combining it with
 | PdfBox-Android (Tom Roush) | Apache 2.0 |
 | Bouncy Castle (PdfBox bağımlılığı, kriptografi) | MIT benzeri Bouncy Castle lisansı |
 | AndroidX (core, work, localbroadcastmanager) ve Kotlin standart kütüphanesi | Apache 2.0 |
-| Google ML Kit Text Recognition | Kapalı kaynak, Google APIs / ML Kit hizmet şartları (yukarıdaki §7 ek izni) |
+| Google ML Kit Text Recognition | Kapalı kaynak, Google APIs / ML Kit hizmet şartları (yukarıdaki §7 ek izni). Yalnız Arşiv tarama OCR'ı. Dil tanıma/çeviri yok; ses tanıma/TTS'te kullanılmaz. |
+| Vosk API (`vosk-android` 0.3.75) ve `vosk-model-small-tr-0.3` | Apache 2.0 (Alpha Cephei) |
+| sherpa-onnx 2.0.0 (JNI / ONNX Runtime) | Apache 2.0 (k2-fsa / Microsoft ONNX Runtime) |
+| Piper TTS motoru | MIT (rhasspy/piper) |
+| Piper sesi `tr_TR-fettah-medium` (fp32) | Eğitim verisi **CC0** (NabuCasa/voice-datasets); model Piper lisansıyla dağıtılır (MIT) |
+| eSpeak NG veri dosyaları (TTS ön-uç, kırpılmış `espeak-ng-data`) | GPL-3.0-or-later |
+| JNA (`net.java.dev.jna`, Vosk için) | Apache 2.0 / LGPL-2.1 
 | `app/src/main/assets/gizli_geo.bin` (IP → ülke) | Tor'un `geoip` dosyasından türetildi; kaynağı IPFire Location veritabanı — **CC BY-SA 4.0** (© IPFire Development Team). Bu türetilmiş veri dosyası da CC BY-SA 4.0 kapsamındadır. |

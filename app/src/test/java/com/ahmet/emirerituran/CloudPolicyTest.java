@@ -136,4 +136,50 @@ public class CloudPolicyTest {
                 .put("function", new org.json.JSONObject().put("name", "change_setting").put("arguments", "{\"key\":\"taskView\",\"value\":\"matrix\"}"))), rej);
         org.junit.Assert.assertTrue("bulut matris görünümünü değiştiremez", ok.isEmpty() && !rej.isEmpty());
     }
+
+    /** v1.5.3: konuşma hızı yalnız cihazda; bulut ayarı ve bağlamında yok. */
+    @org.junit.Test public void speechRateIsNotACloudSetting() throws Exception {
+        org.junit.Assert.assertFalse(CloudPolicy.SETTING_KEYS.contains("speechRate"));
+        org.json.JSONObject raw = new org.json.JSONObject()
+                .put("settings", new org.json.JSONObject().put("autoSpeak", true).put("speechRate", 1.4).put("theme", "dark"));
+        String c = CloudPolicy.buildContext(raw).toString();
+        org.junit.Assert.assertFalse("konuşma hızı bulut bağlamına sızmamalı", c.contains("speechRate"));
+        org.junit.Assert.assertTrue(c.contains("autoSpeak") || c.contains("dark"));
+        java.util.List<String> rej = new java.util.ArrayList<>();
+        java.util.List<CloudPolicy.Action> ok = CloudPolicy.validate(new org.json.JSONArray().put(new org.json.JSONObject().put("type", "function")
+                .put("function", new org.json.JSONObject().put("name", "change_setting").put("arguments", "{\"key\":\"speechRate\",\"value\":1.4}"))), rej);
+        org.junit.Assert.assertTrue("bulut konuşma hızını değiştiremez", ok.isEmpty() && !rej.isEmpty());
+    }
+
+    @org.junit.Test public void wakeWordIsNotACloudSetting() throws Exception {
+        org.junit.Assert.assertFalse(CloudPolicy.SETTING_KEYS.contains("wakeWord"));
+        org.json.JSONObject raw = new org.json.JSONObject()
+                .put("settings", new org.json.JSONObject().put("wakeWord", true).put("theme", "dark"));
+        String c = CloudPolicy.buildContext(raw).toString();
+        org.junit.Assert.assertFalse(c.contains("wakeWord"));
+        java.util.List<String> rej = new java.util.ArrayList<>();
+        java.util.List<CloudPolicy.Action> ok = CloudPolicy.validate(new org.json.JSONArray().put(new org.json.JSONObject().put("type", "function")
+                .put("function", new org.json.JSONObject().put("name", "change_setting").put("arguments", "{\"key\":\"wakeWord\",\"value\":true}"))), rej);
+        org.junit.Assert.assertTrue(ok.isEmpty() && !rej.isEmpty());
+    }
+
+    /** v1.5.3: Gizli Hat grupları buluta gitmez (araç yok, bağlamda yok, "gizli hat grubu" yerel kalır). */
+    @org.junit.Test public void groupDataNeverInCloudContext() throws Exception {
+        org.junit.Assert.assertTrue(CloudPolicy.mentionsGizli("gizli hat grubunu aç"));
+        org.junit.Assert.assertTrue(CloudPolicy.mentionsGizli("Gizli Hat grubuna üye ekle"));
+        org.json.JSONObject raw = new org.json.JSONObject()
+                .put("tasks", new org.json.JSONArray()
+                        .put(new org.json.JSONObject().put("id", "g1").put("text", "Gizli hat grubu nöbet").put("status", "open")))
+                .put("settings", new org.json.JSONObject().put("theme", "dark"))
+                .put("groups", new org.json.JSONArray().put(new org.json.JSONObject().put("gid", "abcd").put("name", "Nöbet hattı")));
+        String c = CloudPolicy.buildContext(raw).toString();
+        org.junit.Assert.assertFalse("grup görevi gizli hat geçtiği için elenir", c.contains("nöbet") || c.contains("Nöbet"));
+        org.junit.Assert.assertFalse("grup nesnesi bağlama girmez", c.contains("groups") || c.contains("Nöbet hattı") || c.contains("gid"));
+        for (String t : CloudPolicy.TOOLS) org.junit.Assert.assertFalse("bulut grup aracı yok: " + t,
+                t.toLowerCase().contains("group") || t.toLowerCase().contains("grup") || t.contains("gid"));
+        java.util.List<String> rej = new java.util.ArrayList<>();
+        java.util.List<CloudPolicy.Action> ok = CloudPolicy.validate(new org.json.JSONArray().put(new org.json.JSONObject().put("type", "function")
+                .put("function", new org.json.JSONObject().put("name", "create_group").put("arguments", "{\"name\":\"X\"}"))), rej);
+        org.junit.Assert.assertTrue(ok.isEmpty() && !rej.isEmpty());
+    }
 }

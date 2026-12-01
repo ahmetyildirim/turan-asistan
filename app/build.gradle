@@ -84,6 +84,11 @@ dependencies {
     implementation 'info.guardianproject:jtorctl:0.4.5.7'
     implementation 'androidx.localbroadcastmanager:localbroadcastmanager:1.1.0'
     implementation 'com.google.zxing:core:3.5.3'
+    // v1.5.3 çevrimdışı ses: Vosk STT + sherpa-onnx / Piper TTS (Google yok)
+    implementation files('libs/sherpa-onnx-2.0.0.aar')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib'
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }

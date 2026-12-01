@@ -179,3 +179,20 @@ html:not(.desktop) .desk-only{display:none!important}
 html.dark .tag.soon{background:#4a3c10;color:#ffe08a}
 html.dark .tag.rec{background:#1d2b40;color:#b9d2f3}
 .item .det{font-style:italic;opacity:.85}
+
+/* v1.5.3 konuşma hızı */
+.sr-box{margin:10px 0 6px;padding:10px;border:1px solid #d5dcc6;border-radius:10px;background:#f6f7f2}
+.sr-mini{margin:8px 0;padding:8px}
+.sr-head{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;margin-bottom:6px;color:var(--olive)}
+.sr-presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.sr-presets .chip{border:0;font:inherit}
+.sr-presets .chip.on{background:#2e3a23;color:#eef1e7;border-color:#2e3a23}
+.sr-box input[type=range]{width:100%;accent-color:#2e3a23}
+html.dark .sr-box{background:#1c2418;border-color:#3a4a28}
+html.dark .sr-presets .chip.on{background:#cfe0ae;color:#1c2418}
+
+/* v1.5.3 uyanma sözcüğü göstergesi */
+.wake-banner{position:sticky;top:0;z-index:40;background:#2e3a23;color:#eef1e7;text-align:center;font-size:13px;padding:6px 10px;letter-spacing:.02em}
+.wake-banner.paused{background:#5a3a1a}
+.wake-banner.capture,.wake-banner.prompt,.wake-banner.confirm,.wake-banner.talk{background:#1d3a4a}
+html.dark .wake-banner{background:#3d4d30}

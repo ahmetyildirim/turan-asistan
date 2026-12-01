@@ -25,7 +25,7 @@
     if (raw) { try { state = JSON.parse(raw); } catch (e) { state = null; } }
     if (!state) {
       // İlk açılış: mevcut açık işlerle başla
-      state = { version: 1, items: [], settings: { schedule: clone(Sched.DEFAULT_SCHEDULE), autoSpeak: false }, lastShown: {} };
+      state = { version: 1, items: [], settings: { schedule: clone(Sched.DEFAULT_SCHEDULE), autoSpeak: false, speechRate: 1, wakeWord: false }, lastShown: {} };
       SEED.forEach(function (t, i) {
         state.items.push({ id: 'seed' + i, text: t, created: '2026-11-14T12:0' + i + ':00+03:00', status: 'open', closed: null });
       });
@@ -33,6 +33,8 @@
     }
     state.settings = state.settings || {};
     state.settings.schedule = state.settings.schedule || clone(Sched.DEFAULT_SCHEDULE);
+    if (state.settings.speechRate == null || state.settings.speechRate === '') state.settings.speechRate = 1;
+    if (state.settings.wakeWord == null) state.settings.wakeWord = false;
     state.lastShown = state.lastShown || {};
     state.attachments = state.attachments || {};
     pending = (state.pending || []).slice();
@@ -345,29 +347,18 @@
     setTimeout(function () { $('addInput').focus(); }, 50);
   }
 
-  // Sesle not alma (Web Speech API)
-  // Masaüstünde Chromium'un konuşma tanıma servisi (Google API anahtarı gerektirir) çalışmaz → kapalı
-  var SR = D ? null : (window.SpeechRecognition || window.webkitSpeechRecognition), rec = null;
-  window.__turanVoice = function (t) {
+  // Sesle not alma: yalnız uygulama içi çevrimdışı STT (Google / Web Speech yok)
+  window.__turanHeard = function (t) {
     if (!t) return; t = t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1);
     $('addInput').value = ($('addInput').value ? $('addInput').value + ' ' : '') + t; $('addInput').focus();
   };
+  window.__turanVoice = function (t) { window.__turanHeard(t); };
   if (N) {
     $('micBtn').classList.remove('hidden');
     $('micBtn').onclick = function () { N.listen(); };
-  } else if (SR) {
+  } else if (window.TuranVoice && window.TuranVoice.listen) {
     $('micBtn').classList.remove('hidden');
-    $('micBtn').onclick = function () {
-      if (rec) { rec.stop(); return; }
-      rec = new SR(); rec.lang = 'tr-TR'; rec.interimResults = false; rec.maxAlternatives = 1;
-      rec.onresult = function (ev) {
-        var t = ev.results[0][0].transcript; t = t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1);
-        $('addInput').value = ($('addInput').value ? $('addInput').value + ' ' : '') + t;
-      };
-      rec.onerror = function (ev) { toast('Ses alınamadı (' + ev.error + ')'); };
-      rec.onend = function () { rec = null; $('micBtn').classList.remove('rec'); };
-      $('micBtn').classList.add('rec'); rec.start();
-    };
+    $('micBtn').onclick = function () { window.TuranVoice.listen('note'); };
   }
 
   // ---------- Arz ----------
@@ -384,16 +375,9 @@
     if (auto && state.settings.autoSpeak) speak();
   }
   $('btnArz').onclick = function () { openArz(false); };
-  $('btnArzOk').onclick = function () { $('arzModal').classList.add('hidden'); if (N) N.stopSpeak(); else if (window.speechSynthesis) speechSynthesis.cancel(); };
+  $('btnArzOk').onclick = function () { $('arzModal').classList.add('hidden'); if (N) N.stopSpeak(); else if (window.TuranVoice && window.TuranVoice.stop) window.TuranVoice.stop(); };
   function speak() {
-    if (N) { N.speak(Sched.arzPlain(state.items).replace(/•/g, '') || 'Emir eri Turan, tekmil veriyorum. Komutanım, takipte açık iş bulunmuyor. Arz ederim.'); return; }
-    if (!window.speechSynthesis) { toast('Bu cihaz sesli okumayı desteklemiyor.'); return; }
-    speechSynthesis.cancel();
-    var text = Sched.arzPlain(state.items) || 'Emir eri Turan, tekmil veriyorum. Komutanım, takipte açık iş bulunmuyor. Arz ederim.';
-    var u = new SpeechSynthesisUtterance(text.replace(/•/g, '')); u.lang = 'tr-TR'; u.rate = 0.95;
-    var v = speechSynthesis.getVoices().filter(function (x) { return /^tr/i.test(x.lang); })[0];
-    if (v) u.voice = v;
-    speechSynthesis.speak(u);
+    say(Sched.arzPlain(state.items).replace(/•/g, '') || 'Emir eri Turan, tekmil veriyorum. Komutanım, takipte açık iş bulunmuyor. Arz ederim.');
   }
   $('btnSpeak').onclick = speak;
 
@@ -807,6 +791,8 @@
     KEYS.forEach(function (k) { $(k + '_arz').value = s[k].arz || ''; $(k + '_not').value = s[k].not || ''; $(k + '_on').checked = !!s[k].on; });
     $('autoSpeak').checked = !!state.settings.autoSpeak;
     if ($('contListen')) $('contListen').checked = !!state.settings.contListen;
+    if ($('wakeWord')) $('wakeWord').checked = !!(N && N.wakeWord ? N.wakeWord() : state.settings.wakeWord);
+    syncRateUi();
   }
   $('btnSaveSched').onclick = function () {
     refresh();
@@ -815,9 +801,36 @@
   };
   $('autoSpeak').onchange = function () { refresh(); state.settings.autoSpeak = this.checked; save(); };
   if ($('contListen')) $('contListen').onchange = function () { refresh(); state.settings.contListen = this.checked; save(); };
-  if (N) $('voiceStatus').textContent = 'Sesle not alma ve sesli okuma telefonun Türkçe ses hizmetlerini kullanır.'; else $('voiceStatus').textContent = 'Sesle not alma: ' + (SR ? 'destekleniyor' : 'bu tarayıcıda yok') + ' · Sesli okuma: ' + (window.speechSynthesis ? 'destekleniyor' : 'yok');
+  if ($('wakeWord')) $('wakeWord').onchange = function () {
+    refresh(); state.settings.wakeWord = this.checked; save();
+    if (N && N.setWakeWord) N.setWakeWord(this.checked);
+  };
+  function bindRateUi() {
+    function sessionOn() { return ($('srSession') && $('srSession').checked) || ($('vrSession') && $('vrSession').checked); }
+    document.querySelectorAll('[data-sr]').forEach(function (b) {
+      b.onclick = function () {
+        var Sp = window.TuranIntent && window.TuranIntent.Speech;
+        var v = Sp && Sp.PRESET[b.getAttribute('data-sr')];
+        if (v != null) applySpeechRate({ value: v, session: sessionOn() });
+      };
+    });
+    ['srRange','vrRange'].forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.oninput = function () { applySpeechRate({ value: (+el.value) / 100, session: sessionOn() }); };
+    });
+    ['srSession','vrSession'].forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.onchange = function () {
+        var other = id === 'srSession' ? $('vrSession') : $('srSession');
+        if (other) other.checked = el.checked;
+        if (!el.checked) { speechRateSession = null; if (N && N.setSpeechRate) try { N.setSpeechRate(String(effectiveRate())); } catch (e) {} syncRateUi(); }
+      };
+    });
+  }
+  bindRateUi();
+  if (N) $('voiceStatus').textContent = 'Ses tanıma ve sesli okuma uygulamanın kendi çevrimdışı Türkçe motorudur (Vosk + Piper Fettah). Google hizmeti kullanılmaz; ağ gerekmez. Hassas bölgede de çalışır.'; else $('voiceStatus').textContent = 'Ses tanıma ve sesli okuma uygulamanın kendi çevrimdışı motorunu kullanır (Google yok).';
 
-  if (D) $('voiceStatus').textContent = 'Sesle not alma (konuşma tanıma) Linux sürümünde desteklenmiyor; komutları yazarak verebilirsiniz. Sesli okuma: ' + (window.speechSynthesis ? 'sistemde Türkçe ses varsa çalışır' : 'yok');
+  if (D) $('voiceStatus').textContent = 'Sesli okuma: uygulamanın kendi çevrimdışı Turan sesi (Piper) varsa çalışır. Google konuşma hizmeti kullanılmaz. Komutları yazarak da verebilirsiniz.';
   if (D) (function () {
     var na = /^(Hızlı erişim|Güncelleme|Arşiv tarama|Arama ve mesaj komutları|WhatsApp otomatik gönderme|Gizli Hat \(Tor\)|Kurulum)$/;
     Array.prototype.forEach.call(document.querySelectorAll('#view-help h2'), function (h) {
@@ -854,13 +867,45 @@
   }
 
   // ---------- Ses yardımcıları ----------
+  var speechRateSession = null;
+  function effectiveRate() {
+    var Sp = window.TuranIntent && window.TuranIntent.Speech;
+    var def = Sp ? Sp.DEFAULT : 1;
+    var perm = (state.settings && state.settings.speechRate != null) ? state.settings.speechRate : def;
+    var r = speechRateSession != null ? speechRateSession : perm;
+    return Sp ? Sp.clamp(r) : Math.max(0.5, Math.min(2, Number(r) || 1));
+  }
+  function applySpeechRate(slots) {
+    var Sp = window.TuranIntent && window.TuranIntent.Speech;
+    if (!Sp) return effectiveRate();
+    var out = Sp.apply(state.settings.speechRate, speechRateSession, slots || {});
+    if (out.session == null) { speechRateSession = null; state.settings.speechRate = out.permanent; save(); }
+    else speechRateSession = out.session;
+    if (N && N.setSpeechRate) try { N.setSpeechRate(String(out.rate)); } catch (e) {}
+    syncRateUi();
+    return out;
+  }
+  function syncRateUi() {
+    var r = effectiveRate();
+    var Sp = window.TuranIntent && window.TuranIntent.Speech;
+    var lab = Sp ? Sp.label(r) : (Math.round(r*100)/100 + "×");
+    var shown = (lab.indexOf("×") >= 0) ? lab : (lab + " · " + r.toFixed(2).replace(".", ",") + "×");
+    ["srVal", "vrVal"].forEach(function (id) { if ($(id)) $(id).textContent = shown; });
+    ["srRange", "vrRange"].forEach(function (id) { if ($(id)) $(id).value = Math.round(r * 100); });
+    document.querySelectorAll("[data-sr]").forEach(function (b) {
+      var pre = Sp && Sp.PRESET[b.getAttribute("data-sr")];
+      b.classList.toggle("on", pre && Math.abs(pre - r) < 0.03);
+    });
+    var sess = speechRateSession != null;
+    if ($("srSession")) $("srSession").checked = sess;
+    if ($("vrSession")) $("vrSession").checked = sess;
+    if (N && N.setSpeechRate) try { N.setSpeechRate(String(r)); } catch (e) {}
+  }
   function say(text) {
-    if (N) { try { N.speak(text); } catch (e) {} return; }
-    if (!window.speechSynthesis) return;
-    speechSynthesis.cancel();
-    var u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR'; u.rate = 0.95;
-    var v = speechSynthesis.getVoices().filter(function (x) { return /^tr/i.test(x.lang); })[0]; if (v) u.voice = v;
-    speechSynthesis.speak(u);
+    var r = effectiveRate();
+    if (N) { try { if (N.setSpeechRate) N.setSpeechRate(String(r)); N.speak(text); } catch (e) {} return; }
+    if (window.TuranVoice && window.TuranVoice.speak) { window.TuranVoice.speak(text, r); return; }
+    toast('Sesli okuma bu ortamda yok (çevrimdışı Turan sesi yüklenmedi).');
   }
   function cap(t) { t = String(t || '').trim(); return t.charAt(0).toLocaleUpperCase('tr-TR') + t.slice(1); }
 
@@ -929,13 +974,9 @@
   function startListen() {
     voiceAuto = true;
     if (nativeVoice()) { listening = true; setVoiceBadge(); try { N.voiceStart(); } catch (e) { listening = false; setVoiceBadge(); $('voiceInput').focus(); } return; }
-    if (N) { try { N.listenCommand(); } catch (e) { $('voiceInput').focus(); } return; }
-    if (!SR) { $('voiceInput').focus(); return; }
-    var r = new SR(); r.lang = 'tr-TR'; r.interimResults = false; r.maxAlternatives = 1;
-    r.onresult = function (ev) { var t = ev.results[0][0].transcript; $('voiceInput').value = t; runCommand(t, true); };
-    r.onerror = function () { $('voiceInput').focus(); };
-    r.onend = function () { listening = false; setVoiceBadge(); };
-    listening = true; setVoiceBadge(); r.start();
+    if (N && N.listenCommand) { listening = true; setVoiceBadge(); try { N.listenCommand(); } catch (e) { listening = false; setVoiceBadge(); $('voiceInput').focus(); } return; }
+    if (window.TuranVoice && window.TuranVoice.listen) { listening = true; setVoiceBadge(); window.TuranVoice.listen('command'); return; }
+    $('voiceInput').focus();
   }
   function stopListen() { listening = false; contMode = false; wantRelisten = false; if (nativeVoice()) try { N.voiceStop(); } catch (e) {} setVoiceBadge(); }
   function voiceOpen() { return !$('voiceModal').classList.contains('hidden'); }
@@ -945,18 +986,28 @@
     if (wantRelisten || contMode) { wantRelisten = false; setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 350); }
   }
   window.__turanSpoke = function () { maybeRelisten(); };
+  window.__turanWake = function (st, detail) {
+    var b = $('wakeBanner'); if (!b) return;
+    var on = st && st !== 'off' && st !== 'idle';
+    b.classList.toggle('hidden', !on);
+    b.className = 'wake-banner' + (on ? '' : ' hidden') + (st ? ' ' + st : '');
+    var lab = { spot: '🎙 Turan dinliyor', paused: '🎙 Uyanma duraklatıldı', capture: '🎙 Dinliyorum komutanım', prompt: '🎙 Turan yanıtlıyor', confirm: '🎙 Kaydedeyim mi?', talk: '🎙 Turan konuşuyor' };
+    b.textContent = (lab[st] || '🎙 Turan dinliyor') + (detail && st === 'paused' ? ' · ' + detail : '') + (detail && st === 'capture' && detail ? ' — ' + detail : '');
+  };
+  window.__turanReload = window.__turanReload || function () { refresh(); render(); };
+
   window.__turanVoicePaused = function () { listening = false; setVoiceBadge(); };
   window.__turanVoiceState = function (st) { if (listening) setVoiceBadge(st); };
   window.__turanPartial = function (t) { if (voiceOpen()) $('voiceInput').value = t; };
   window.__turanVoice = function (t, err, mode) {
     listening = false; setVoiceBadge();
     if (err === 'nosr') { try { N.listenCommand(); } catch (e) { reply('Komutanım, bu telefonda ses tanıma bulunamadı; komutu yazabilirsiniz.', true); } return; }
-    if (err === 'secure') { contMode = false; reply('Komutanım, hassas bölge modunda yalnız cihaz üstü (çevrimdışı) ses tanıma kullanılır; bu telefonda yok ya da Türkçe desteklemiyor. Komutu yazabilirsiniz. Arz ederim.', true); $('voiceInput').focus(); return; }
+    if (err === 'secure') { /* v1.5.3: yerel motor hassas bölgede de çalışır; bu hata beklenmez */ contMode = false; reply('Komutanım, ses tanıma başlatılamadı; komutu yazabilirsiniz. Arz ederim.', true); $('voiceInput').focus(); return; }
     if (err === 'perm') { contMode = false; reply('Komutanım, mikrofon izni verilmedi; komutu yazabilirsiniz. Arz ederim.', true); $('voiceInput').focus(); return; }
     if (err) {
       // Sessizlik: eller serbest kipte birkaç kez yeniden dene, sonra dur
       if (contMode && voiceOpen() && ++missCount < 4) { setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 300); return; }
-      if (err === 'net') reply('Komutanım, telefonda çevrimdışı Türkçe ses paketi yok gibi görünüyor; internet yokken tanıma için Ayarlar › Google › Ses › Çevrimdışı konuşma tanıma bölümünden Türkçe paketi indirebilirsiniz. Arz ederim.', true);
+      if (err === 'net') reply('Komutanım, yerel ses motoru yüklenemedi; komutu yazabilirsiniz. Arz ederim.', true);
       contMode = false; setVoiceBadge(); $('voiceInput').focus(); return;
     }
     missCount = 0;
@@ -1068,12 +1119,13 @@
     vreply('Emredersiniz komutanım. “' + it.text + '” için ' + fmtDT(it.remindAt) + ' saatinde hatırlatacağım. Arz ederim.', fromVoice);
     toast('Hatırlatma kuruldu.', undoAdd(it));
   }
-  var SET_NAME = { autoSpeak: 'Sesli okuma', contListen: 'Eller serbest dinleme', cloud: 'Bulut katmanı' };
+  var SET_NAME = { autoSpeak: 'Sesli okuma', contListen: 'Eller serbest dinleme', cloud: 'Bulut katmanı', speechRate: 'Konuşma hızı', wakeWord: 'Uyanma sözcüğü' };
   var DAY_NAME = { wd: 'hafta içi', sa: 'cumartesi', su: 'pazar' };
   function applySetting(st, fromVoice) {
     refresh();
-    if (st.key === 'autoSpeak' || st.key === 'contListen') {
+    if (st.key === 'autoSpeak' || st.key === 'contListen' || st.key === 'wakeWord') {
       state.settings[st.key] = !!st.value; save(); fillSched();
+      if (st.key === 'wakeWord' && N && N.setWakeWord) N.setWakeWord(!!st.value);
       if (st.key === 'contListen') { contMode = !!st.value; setVoiceBadge(); }
       vreply(TI.SAY.setting(SET_NAME[st.key] + (st.value ? ' açıldı' : ' kapatıldı')), fromVoice); return;
     }
@@ -1088,6 +1140,12 @@
       if (st.value && !ci.hasKey) { vreply('Komutanım, önce Ayarlar’da API anahtarı girmeniz gerekiyor. Arz ederim.', fromVoice); return; }
       N.setCloud(!!st.value); fillCloud();
       vreply(TI.SAY.setting('Bulut katmanı ' + (st.value ? 'açıldı; karmaşık istekler ' + (ci.host || 'servise') + ' adresine gidecek, Gizli Hat verisi asla gitmez' : 'kapatıldı; her şey telefonda işlenecek')), fromVoice); return;
+    }
+    if (st.key === 'speechRate') {
+      var out = applySpeechRate(st);
+      var Sp = window.TuranIntent && window.TuranIntent.Speech;
+      var where = st.session ? 'yalnız bu oturum için' : 'kalıcı olarak';
+      vreply(TI.SAY.setting('Konuşma hızı ' + where + ' ' + (Sp ? Sp.label(out.rate) : out.rate) + ' yapıldı'), fromVoice); return;
     }
     if (st.key === 'theme') {
       state.settings.theme = st.value; save(); applyTheme();
@@ -1115,7 +1173,7 @@
     void p;
   }
   var HELP = 'Komutanım, şunları çevrimdışı yapabilirim: “şu görevi kaydet”, “yarın toner sayımı görevi ekle”, “toner sayımını tamamladık kapat”, “not al: …”, ' +
-    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”. Arz ederim.';
+    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”. Arz ederim.';
   function handlePending(raw, fromVoice) {
     var q = pendingQ; if (!q) return false;
     if (Date.now() - q.at > 90000) { pendingQ = null; return false; }
@@ -1183,6 +1241,7 @@
         if (!N || !N.tekmil) { vreply('Komutanım, PDF tekmil raporu yalnızca Android uygulamasında var. Arz ederim.', fromVoice); return; }
         stopListen(); N.tekmil(sl.range, 'share'); vreply('Emredersiniz komutanım, ' + (sl.range === 'week' ? 'haftalık' : 'günlük') + ' tekmil raporu hazırlanıyor. Arz ederim.', fromVoice); return;
     }
+    if (p.localOnly) { vreply('Komutanım, bu komut yalnız cihazda işlenir ve buluta gönderilmez. Arz ederim.', fromVoice); return; }
     // Tanınmayan / serbest istek: bulut açıksa ona sor, değilse (v1.4 davranışı) not al
     if (cloudReady()) { askCloud(r0, fromVoice, p); return; }
     addNote(sl.text, sl.acil, fromVoice);
@@ -1390,7 +1449,7 @@
     if (navigator.share) navigator.share({ title: 'Haftalık özet', text: weekPlain }).catch(function () {});
     else if (navigator.clipboard) navigator.clipboard.writeText(weekPlain).then(function () { toast('Panoya kopyalandı.'); });
   };
-  $('weekOk').onclick = function () { $('weekModal').classList.add('hidden'); if (N) N.stopSpeak(); else if (window.speechSynthesis) speechSynthesis.cancel(); };
+  $('weekOk').onclick = function () { $('weekModal').classList.add('hidden'); if (N) N.stopSpeak(); else if (window.TuranVoice && window.TuranVoice.stop) window.TuranVoice.stop(); };
 
   // ---------- Tema ----------
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;

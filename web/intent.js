@@ -181,13 +181,81 @@
     return { text: l };
   }
 
+
+  // ---------- v1.5.3 konuşma hızı (çevrimdışı; buluta gitmez) ----------
+  var Speech = {
+    MIN: 0.5, MAX: 2, DEFAULT: 1, STEP: 0.15,
+    PRESET: { yavas: 0.75, normal: 1, hizli: 1.4 },
+    clamp: function (r) {
+      r = Math.round(Number(r) * 20) / 20;
+      if (!(r >= this.MIN)) r = this.MIN;
+      if (r > this.MAX) r = this.MAX;
+      return r;
+    },
+    label: function (r) {
+      r = this.clamp(r);
+      if (Math.abs(r - this.PRESET.yavas) < 0.03) return 'Yavaş';
+      if (Math.abs(r - this.PRESET.normal) < 0.03) return 'Normal';
+      if (Math.abs(r - this.PRESET.hizli) < 0.03) return 'Hızlı';
+      return r.toFixed(2).replace('.', ',') + '×';
+    },
+    parseNumber: function (s) {
+      if (s == null) return null;
+      var t = String(s).trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ');
+      if (/^(bir\s*buçuk|birbuçuk)$/.test(t)) return 1.5;
+      if (/^yarım$/.test(t)) return 0.5;
+      if (/^iki$/.test(t)) return 2;
+      var pct = /^(?:yüzde\s*)?(\d{2,3})\s*%?$/.exec(t) || /^%\s*(\d{2,3})$/.exec(t);
+      if (pct) { var p = +pct[1]; if (p >= 50 && p <= 200) return this.clamp(p / 100); }
+      var m = t.match(/^(\d+)([.,](\d+))?\s*(kat|x|×)?$/);
+      if (!m) return null;
+      var n = parseFloat(m[1] + '.' + (m[3] || '0'));
+      if (n > this.MAX && n <= 200 && !m[4]) n = n / 100; // "80" → 0,80×
+      if (n < this.MIN || n > this.MAX) return null;
+      return this.clamp(n);
+    },
+    /** Kalıcı ayar + isteğe bağlı oturum sapması → yeni değerler. */
+    apply: function (permanent, sessionRate, slots) {
+      slots = slots || {};
+      var base = sessionRate != null && sessionRate !== '' ? sessionRate : (permanent != null && permanent !== '' ? permanent : this.DEFAULT);
+      var next = base;
+      if (slots.adj === 'slower') next = Number(base) - this.STEP;
+      else if (slots.adj === 'faster') next = Number(base) + this.STEP;
+      else if (typeof slots.value === 'number' && isFinite(slots.value)) next = slots.value;
+      next = this.clamp(next);
+      if (slots.session) {
+        var perm = permanent != null && permanent !== '' ? this.clamp(permanent) : this.DEFAULT;
+        return { permanent: perm, session: next, rate: next };
+      }
+      return { permanent: next, session: null, rate: next };
+    }
+  };
+  function sessionFlag(l) {
+    return /şimdilik|gecici|geçici|bu oturum|bu seans|yalnız(?:ca)? (?:bu )?(?:oturum|seans)|sadece (?:bu )?(?:oturum|seans|şimdi)/.test(l);
+  }
+  function parseSpeechRate(l) {
+    if (!/(konu[sş]ma h[iı]z|daha yava[sş]|daha h[iı]zl[iı]|yava[sş](?:ça)? konu[sş]|h[iı]zl[iı](?:ca)? konu[sş]|normal h[iı]z|normal(?:de)? konu[sş]|yava[sş]la(?:t)?|h[iı]zlan)/.test(l)) return null;
+    var out = { key: 'speechRate', session: sessionFlag(l) };
+    if (/(daha|biraz)\s+yava[sş]|yava[sş]lat|biraz yavaşla/.test(l)) { out.adj = 'slower'; return out; }
+    if (/(daha|biraz)\s+h[iı]zl[iı]|h[iı]zlan|biraz hızlan/.test(l)) { out.adj = 'faster'; return out; }
+    if (/normal h[iı]z|normal(?:de)? konu[sş]|h[iı]z[iı]n[iı] normale|normale al|normal yap/.test(l)) { out.value = Speech.PRESET.normal; return out; }
+    if (/yava[sş]/.test(l)) { out.value = Speech.PRESET.yavas; return out; }
+    if (/h[iı]zl[iı]/.test(l)) { out.value = Speech.PRESET.hizli; return out; }
+    var m = l.match(/h[iı]z[iı]n[iı]\s+(?:yüzde\s*)?(%?\s*[\d.,]+|bir\s*buçuk|yarım|iki)\s*(?:kat|x|×|%|yap|ayarla|olarak)?/);
+    if (!m) m = l.match(/(?:yüzde\s*)?(%?\s*[\d.,]+|bir\s*buçuk|yarım|iki)\s*(?:kat|x|×)?/);
+    if (m) { var n = Speech.parseNumber(m[1]); if (n != null) { out.value = n; return out; } }
+    return null;
+  }
+
   // ---------- ayarlar ----------
   function onOff(l) { return /(kapat|kapa|devre dışı|durdur|iptal|sustur|kes)\b/.test(l) ? false : /(aç|etkinleştir|başlat|çalıştır|aktif)/.test(l) ? true : null; }
   function parseSetting(l) {
     var v;
+    var sr = parseSpeechRate(l); if (sr) return sr;
     if (/hassas b[öo]lge/.test(l) && (v = onOff(l)) !== null) return { key: 'secureZone', value: v };
     if (/sesli okuma|otomatik okuma|sesli oku|sesli yanıt|sesli cevap/.test(l) && (v = onOff(l)) !== null) return { key: 'autoSpeak', value: v };
     if (/sürekli dinleme|eller serbest|devamlı dinle|sürekli dinle/.test(l) && (v = onOff(l)) !== null) return { key: 'contListen', value: v };
+    if (/(uyanma s[öo]zc[üu][ğg][üu]|s[üu]rekli (?:turan )?dinle|hey turan[' ]?i? ?(?:dinle|a[cç])|ekran a[cç][iı]kken dinle)/.test(l) && (v = onOff(l)) !== null) return { key: 'wakeWord', value: v, localOnly: true };
     if (/bulut|çevrimiçi yapay zek|yapay zek[aâ] modu/.test(l) && (v = onOff(l)) !== null) return { key: 'cloud', value: v };
     if (/karanlık|koyu|gece modu|siyah tema/.test(l) && /(tema|mod|yap|aç|geç|görünüm)/.test(l)) return { key: 'theme', value: /kapat/.test(l) ? 'light' : 'dark' };
     if (/(açık|aydınlık|beyaz) (tema|mod)/.test(l)) return { key: 'theme', value: 'light' };
@@ -212,12 +280,12 @@
   /**
    * raw → { intent, slots, confidence, localOnly, text }
    * intent: gizli_open | task_add | task_close | note | list | remind | remind_notime | setting | research | weekly | help | ask_task | report | matrix | unknown | none
-   * v1.5.2 matrix: { show: true|false } — yalnız cihazda (localOnly; buluta gönderilmez, hassas bölgede de çalışır)
+   * v1.5.2 matrix ve v1.5.3 konuşma hızı ve uyanma sözcüğü yalnız cihazda (localOnly; buluta gönderilmez)
    */
   function parse(raw, opts) {
     opts = opts || {};
     var t = clean(raw), l = lower(t), m;
-    var R = function (intent, slots, conf) { return { intent: intent, slots: slots || {}, confidence: conf == null ? 0.95 : conf, localOnly: intent === 'gizli_open' || intent === 'matrix', text: t }; };
+    var R = function (intent, slots, conf) { return { intent: intent, slots: slots || {}, confidence: conf == null ? 0.95 : conf, localOnly: intent === 'gizli_open' || intent === 'matrix' || (intent === 'setting' && slots && (slots.key === 'speechRate' || slots.key === 'wakeWord')), text: t }; };
     if (!t) return R('none', null, 1);
     // Gizli Hat: hiçbir zaman bulut/çözümleme yok; yalnızca ekranı aç (mesaj içeriği sesle alınmaz)
     if (/gizli\s*hat/.test(l) || /\bonion\b|\.onion|0x[0-9a-f]{20,}/.test(l)) return R('gizli_open', null, 1);
@@ -342,5 +410,5 @@
   };
 
   return { parse: parse, clean: clean, parseWhen: parseWhen, ymd: ymd, istParts: istParts, classify: classify, matchTasks: matchTasks, decideMatch: decideMatch,
-    parseAnswer: parseAnswer, parseSetting: parseSetting, fold: fold, SAY: SAY, _taskSlots: taskSlots };
+    parseAnswer: parseAnswer, parseSetting: parseSetting, fold: fold, SAY: SAY, Speech: Speech, _taskSlots: taskSlots };
 });

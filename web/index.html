@@ -15,6 +15,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="wakeBanner" class="wake-banner hidden" role="status">🎙 Turan dinliyor</div>
 <header class="top">
   <div class="brand"><img src="icons/icon-192.png" alt=""><div><b>Turan Asistan</b><small id="nextInfo">&nbsp;</small></div></div>
   <div class="topbtns"><button class="iconbtn ghost" id="btnVoice" title="Sesli komut" aria-label="Sesli komut">🎙</button><button class="iconbtn" id="btnArz" title="Şimdi arz et">Arz</button></div>
@@ -219,8 +220,8 @@
       <label class="lbl native-only">Arka plandan dönünce kilitle<select id="lockTimeout"><option value="0">Hemen</option><option value="1">1 dakika sonra</option><option value="5">5 dakika sonra</option><option value="15">15 dakika sonra</option><option value="30">30 dakika sonra</option></select></label>
       <p id="lockStatus" class="muted small native-only"></p>
       <label class="row native-only"><input type="checkbox" id="szOn"> 🛡 Hassas bölge modu</label>
-      <p class="muted small native-only">Açıkken bulut yapay zekâ (komut, araştırma cevabı, belge analizi), kamera gerektiren özellikler (fotoğraf eki, QR kamera) ve ağ üzerinden ses tanıma kapanır; yalnız çevrimdışı komutlar çalışır. Ekranın üstünde ve bildirimlerde kalıcı gösterge çıkar. Hızlı Ayarlar'a “Hassas bölge” kutucuğunu ekleyebilir ya da “Turan, hassas bölge modunu aç” diyebilirsiniz. (Turan konum kullanmaz.)</p>
-      <p class="muted small desk-only">Linux sürümünde uygulama kilidi ve hassas bölge modu yoktur (bilgisayarın oturum kilidini kullanın; Linux sürümünde zaten bulut, kamera ve ses tanıma bulunmaz).</p>
+      <p class="muted small native-only">Açıkken bulut yapay zekâ (komut, araştırma cevabı, belge analizi) ve kamera gerektiren özellikler (fotoğraf eki, QR kamera) kapanır; yalnız çevrimdışı komutlar çalışır. Ses tanıma ve sesli okuma uygulamanın kendi cihaz üstü motorudur; elle verilen komutlar hassas bölgede de çalışır, ağa çıkmaz. Sürekli uyanma sözcüğü (ekran açıkken “Turan”) hassas bölgede kapalıdır; mikrofon dinlemez. Ekranın üstünde ve bildirimlerde kalıcı gösterge çıkar. Hızlı Ayarlar'a “Hassas bölge” kutucuğunu ekleyebilir ya da “Turan, hassas bölge modunu aç” diyebilirsiniz. (Turan konum kullanmaz.)</p>
+      <p class="muted small desk-only">Linux sürümünde uygulama kilidi ve hassas bölge modu yoktur (bilgisayarın oturum kilidini kullanın; Linux sürümünde bulut ve kamera bulunmaz. Sesli okuma, Piper paketi varsa çevrimdışıdır).</p>
     </div>
 
     <h2>Görünüm</h2>
@@ -232,6 +233,19 @@
     <div class="card">
       <label class="row"><input type="checkbox" id="autoSpeak"> Arz ekranı açılınca sesli oku</label>
       <label class="row native-only"><input type="checkbox" id="contListen"> 🔁 Eller serbest: komut penceresi açıkken sürekli dinle (yalnız ön planda; ilk komuttan sonra “Turan, …” diye başlayın; “Turan dur” ile kapanır)</label>
+      <label class="row native-only"><input type="checkbox" id="wakeWord"> 🎙 Ekran açıkken “Turan” / “Hey Turan” deyin, sürekli dinlesin (varsayılan kapalı)</label>
+      <p class="muted small native-only">Yerel Vosk motoru, kısıtlı dilbilgisiyle uyanır; Google kullanılmaz, ağ gerekmez. Hassas bölgede, ekran kapalıyken ve görüşmede mikrofon durur. Uyanınca “emret komutanım, dinliyorum” der; “kaydet” (isteğe bağlı acil / önemli) kaydeder, “iptal” vazgeçer.</p>
+      <div class="sr-box">
+        <div class="sr-head">Konuşma hızı <b id="srVal">normal · 1,00×</b></div>
+        <div class="sr-presets">
+          <button type="button" class="chip" data-sr="yavas">Yavaş</button>
+          <button type="button" class="chip" data-sr="normal">Normal</button>
+          <button type="button" class="chip" data-sr="hizli">Hızlı</button>
+        </div>
+        <input type="range" id="srRange" min="50" max="200" step="5" value="100" aria-label="Konuşma hızı">
+        <p class="muted small">0,5×–2,0×. Sesle “daha yavaş konuş”, “daha hızlı konuş”, “normal hızda konuş” da diyebilirsiniz.</p>
+        <label class="row"><input type="checkbox" id="srSession"> Yalnız bu oturum için (kapatınca kalıcı ayara döner)</label>
+      </div>
       <p id="voiceStatus" class="muted small"></p>
     </div>
 
@@ -352,7 +366,7 @@
     <h2>Veriler</h2>
     <div class="card">
       <p>Tüm kayıtlar yalnızca bu cihazda (tarayıcı belleğinde) tutulur. Tarayıcı verilerini silerseniz liste de silinir; ara sıra Ayarlar → <i>Yedeği kaydet</i> yapın.</p>
-      <p>Sesle not alma ve sesli okuma tarayıcının desteğine bağlıdır (Türkçe, tr-TR).</p>
+      <p>Sesli okuma ve tanıma Google hizmeti kullanmaz; Android ve (paket varsa) Linux sürümünde uygulamanın kendi çevrimdışı motoru çalışır.</p>
     </div>
     </div>
   </section>
@@ -454,6 +468,16 @@
       <button type="button" id="voiceMic" class="mic" title="Konuş" aria-label="Konuş">🎤</button>
     </div>
     <div id="voiceMode" class="muted small hidden"></div>
+    <div class="sr-box sr-mini">
+      <div class="sr-head">Konuşma hızı <b id="vrVal">normal · 1,00×</b></div>
+      <div class="sr-presets">
+        <button type="button" class="chip" data-sr="yavas">Yavaş</button>
+        <button type="button" class="chip" data-sr="normal">Normal</button>
+        <button type="button" class="chip" data-sr="hizli">Hızlı</button>
+      </div>
+      <input type="range" id="vrRange" min="50" max="200" step="5" value="100" aria-label="Konuşma hızı">
+      <label class="row"><input type="checkbox" id="vrSession"> Yalnız bu oturum</label>
+    </div>
     <div id="voiceReply" class="banner hidden"></div>
     <p class="muted small">Örnek: “Turan, şu görevi kaydet” · “Yarın toner sayımı görevi ekle” · “Toner sayımını tamamladık kapat” · “Not al: rapor hazırlanacak” · “Yarın 10'da Mehmet'i aramayı hatırlat” · “Bugün ne var” · “Koyu temaya geç” · “Yardım” · “Araştır: …” · “Ahmet'i ara” · “Mehmet'e evde olduğumu mesaj at” · “Arşive sor: …” · “Gizli hattı aç”</p>
     <div class="actions">

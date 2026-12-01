@@ -17,8 +17,8 @@ A="dist/TuranAsistan-$V-x86_64.AppImage"
 cp "$A" "$OUT/"
 SZ=$(stat -c %s "$A")
 echo "AppImage: $OUT/$(basename "$A") ($SZ bayt)"
-# Grok Bot'un Drive UploadFile sınırı 100 MB: aşarsa electronLanguages / sıkıştırmayı gözden geçirin
-[ "$SZ" -lt 100000000 ] || echo "UYARI: AppImage 100 MB'ı aşıyor; Drive'a UploadFile ile yüklenemez"
+# Yayın anında (yalnız emirle) 100 MB üstü dosyalar Drive UploadFile ile yüklenemez; sürdürülebilir Drive API / GitHub sürümü gerekir.
+[ "$SZ" -lt 100000000 ] || echo "NOT: AppImage 100 MB'ı aşıyor; yayın yönteminde UploadFile kullanılmayacak"
 # Duman testi (FUSE gerekmez): başlat, ekran görüntüsü al, çık
 if command -v xvfb-run >/dev/null; then
   APPIMAGE_EXTRACT_AND_RUN=1 TURAN_SCREENSHOT="$OUT/turan-linux-screenshot.png" TURAN_QUIT=1 \

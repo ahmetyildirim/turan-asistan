@@ -25,6 +25,7 @@ final class SecureZone {
     static void set(Context c, boolean on) {
         Store.prefs(c).edit().putBoolean(KEY, on).apply();
         refresh(c);
+        WakeWordService.sync(c);
         try { TileService.requestListeningState(c, new ComponentName(c, SecureZoneTile.class)); } catch (Exception ignored) {}
     }
 
@@ -42,7 +43,7 @@ final class SecureZone {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH) : new Notification.Builder(c);
         b.setSmallIcon(R.drawable.ic_stat).setContentTitle("🛡 Hassas bölge modu AÇIK")
-                .setContentText("Bulut, kamera ve ağ ses tanıma kapalı; yalnız çevrimdışı komutlar.")
+                .setContentText("Bulut, kamera ve sürekli uyanma sözcüğü kapalı; yalnız çevrimdışı komutlar.")
                 .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pi).setShowWhen(false);
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_LOW);
         try { nm.notify(NID, b.build()); } catch (SecurityException ignored) {}

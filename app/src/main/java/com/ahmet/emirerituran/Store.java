@@ -384,7 +384,8 @@ public final class Store {
         }
     }
 
-    static boolean addItem(Context c, String text) {
+    static boolean addItem(Context c, String text) { return addItem(c, text, false, false); }
+    static boolean addItem(Context c, String text, boolean acil, boolean imp) {
         synchronized (LOCK) {
             JSONObject st = getState(c);
             if (st == null || text == null || text.trim().isEmpty()) return false;
@@ -397,6 +398,8 @@ public final class Store {
                 it.put("created", isoNow());
                 it.put("status", "open");
                 it.put("closed", JSONObject.NULL);
+                if (acil) it.put("prio", "acil");
+                if (imp) it.put("imp", true);
                 items.put(it);
                 setRaw(c, st.toString());
                 return true;

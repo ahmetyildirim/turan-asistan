@@ -123,5 +123,34 @@ p = P('önemli olarak yarın rapor görevi ekle'); eq('önemli + tarih', [p.slot
 p = P('toplantının önemli noktalarını not al'); eq('ortadaki önemli sözcüğü metinde kalır', [p.intent, p.slots.text, p.slots.imp], ['note', 'Toplantının önemli noktalarını', undefined]);
 p = P('acil olarak jeneratör bakımı görevini ekle'); eq('acil tek başına imp vermez', [p.slots.acil, p.slots.imp], [true, undefined]);
 eq('matris ekleme komutunu yutmaz', I('matris konusu görevini ekle'), 'task_add');
+
+// --- v1.5.3 konuşma hızı (yalnız cihazda: localOnly; Google TTS yok)
+[['daha yavaş konuş', { key: 'speechRate', adj: 'slower', session: false }],
+ ['daha hızlı konuş', { key: 'speechRate', adj: 'faster', session: false }],
+ ['normal hızda konuş', { key: 'speechRate', value: 1, session: false }],
+ ['yavaş konuş', { key: 'speechRate', value: 0.75, session: false }],
+ ['hızlı konuş', { key: 'speechRate', value: 1.4, session: false }],
+ ['konuşma hızını 0,8 yap', { key: 'speechRate', value: 0.8, session: false }],
+ ['konuşma hızını yüzde 80 yap', { key: 'speechRate', value: 0.8, session: false }],
+ ['şimdilik daha yavaş konuş', { key: 'speechRate', adj: 'slower', session: true }],
+ ['yalnız bu oturum hızlı konuş', { key: 'speechRate', value: 1.4, session: true }]].forEach(([s, slots]) => {
+  const q = P(s);
+  eq('hız: ' + s, [q.intent, q.localOnly, q.slots.key, q.slots.adj, q.slots.value, q.slots.session],
+     ['setting', true, slots.key, slots.adj, slots.value, slots.session]);
+});
+eq('Speech.clamp 0.4→0.5', T.Speech.clamp(0.4), 0.5);
+eq('Speech.clamp 2.5→2', T.Speech.clamp(2.5), 2);
+eq('Speech.label 0.75', T.Speech.label(0.75), 'Yavaş');
+eq('Speech.label 1', T.Speech.label(1), 'Normal');
+eq('Speech.label 1.4', T.Speech.label(1.4), 'Hızlı');
+eq('Speech.parseNumber bir buçuk', T.Speech.parseNumber('bir buçuk'), 1.5);
+eq('kalıcı daha yavaş 1→0.85', T.Speech.apply(1, null, { adj: 'slower' }), { permanent: 0.85, session: null, rate: 0.85 });
+eq('oturum daha hızlı, kalıcı durur', T.Speech.apply(1, null, { adj: 'faster', session: true }), { permanent: 1, session: 1.15, rate: 1.15 });
+eq('oturum iptali: value kalıcı yazar', T.Speech.apply(1, 1.4, { value: 0.75 }), { permanent: 0.75, session: null, rate: 0.75 });
+
+eq('uyanma sözcüğünü aç', [I('uyanma sözcüğünü aç'), P('uyanma sözcüğünü aç').slots.key, P('uyanma sözcüğünü aç').slots.value, P('uyanma sözcüğünü aç').localOnly], ['setting', 'wakeWord', true, true]);
+eq('uyanma sözcüğünü kapat', P('Turan, uyanma sözcüğünü kapat').slots, { key: 'wakeWord', value: false, localOnly: true });
+
 console.log(`\n${n - fail}/${n} geçti`);
+
 process.exit(fail ? 1 : 0);
