@@ -7,9 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.2 arm64 APK (güncelleyicinin indirdiği – güncel) | `1mZ7lKNZ35fimi__We7wLE26tshIBzCKy` |
-| v1.5.2 tam ARM APK (elle kurulum için) | `1Ka2xaaS6jhe2sGZs-0OfgoCM8CCsH34B` |
-| v1.5.2 Linux AppImage (x86_64, manifeste GİRMEZ) | `1g9mS6qbp1g24b5DgBIxJhzZyeo2u5nEx` |
+| v1.5.3 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub, Drive'a sığmadı) | [turan-asistan-1.5.3-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.3/turan-asistan-1.5.3-arm64.apk) |
+| v1.5.3 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.3.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.3/turan-asistan-1.5.3.apk) |
+| v1.5.3 Linux AppImage (x86_64, manifeste GİRMEZ) | `17OLIRB4ANONKWi41yaqtftaAeUHfD7Wd` |
+| v1.5.2 arm64 / tam APK / AppImage (eski) | `1mZ7lKNZ35fimi__We7wLE26tshIBzCKy` / `1Ka2xaaS6jhe2sGZs-0OfgoCM8CCsH34B` / `1g9mS6qbp1g24b5DgBIxJhzZyeo2u5nEx` |
 | v1.5.1 arm64 / tam APK / AppImage (eski) | `1OPY_eGRsxMFLaXoByjSvAVv9ANMV-2z_` / `1S2ky7XjDbrdN8wLJ2lMvVaUcqeOpeQw2` / `1Iel-6smZexQJqhusoWQLYWADAEvo_OAR` |
 | v1.5.0 arm64 / tam APK / AppImage (eski) | `1hsVEfQB6gPJjxXp73BKuhh3AfSPM0Nhz` / `1bgHSG2WaL7yDcZjf4p_fw9_2yIBmNtvM` / `1b1hILP9dzYesoBnu5eOLrTaVwyam8C6E` |
 | v1.4.0 arm64 / tam APK (eski) | `1Ma99F6vicQAyAYJKACnj15KVeXdbCawX` / `1i7-_A-MuQfAEYFocWkhlaHzHQqplbi3J` |
@@ -31,6 +32,7 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 ```
 - Uygulama `versionCode` kendi sürümünden büyükse onay sorar, APK'yı indirir; **boyut, SHA-256, paket adı, sürüm ve imza sertifikası** tutmazsa kurmaz.
 - `apkUrl` herhangi bir https adresi olabilir; varsayılan olarak aynı klasördeki **arm64 (küçük) APK**.
+- v1.5.3 APK'ları (arm64 135,9 MB, tam 230,5 MB) Drive bağlayıcısının 100 MB tavanını aşıyor; onaylı devamlı yükleme yolu olmadı. Güncelleyici `apkUrl` olarak genel GitHub release varlık adresini kullanır (arm64). AppImage (99,0 MB) Drive klasöründedir.
 
 ## Yeni sürüm adımları (HER sürümde hepsi)
 Ön koşul: `/workspace/turan-android` içinde imza bilgisi `keystore.properties` dosyasında (git'e girmez; örnek: `keystore.properties.example`) ya da `TURAN_*` ortam değişkenlerinde. Anahtar dosyası `turan-release.keystore` da git'e girmez. **Anahtar dosyası kaybolursa güncelleme zinciri kırılır**; yedeğini sakla, parolasını kimseyle paylaşma, hiçbir dosyaya/rapora yazma.
