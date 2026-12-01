@@ -1008,6 +1008,7 @@
       // Sessizlik: eller serbest kipte birkaç kez yeniden dene, sonra dur
       if (contMode && voiceOpen() && ++missCount < 4) { setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 300); return; }
       if (err === 'net') reply('Komutanım, yerel ses motoru yüklenemedi; komutu yazabilirsiniz. Arz ederim.', true);
+      else if (!contMode && (err === 'nomatch' || err === 'silence') && voiceOpen()) { wantRelisten = false; reply(TI.SAY.unclear); }
       contMode = false; setVoiceBadge(); $('voiceInput').focus(); return;
     }
     missCount = 0;
@@ -1218,6 +1219,11 @@
     if (window.TuranComm && (p.intent === 'unknown' || p.intent === 'research') && !/hat[ıi]rlat/i.test(r0)) {
       var cc = window.TuranComm.parse(r0);
       if (cc) { stopListen(); runComm(cc, r0); return; }
+    }
+    // v1.5.6: kısa sohbet (kural tabanlı): “nasılsın”, “teşekkürler”, “saat kaç” vb. not olarak kaydedilmez, yanıtlanır
+    if (p.intent === 'unknown' && TI.SmallTalk) {
+      var stk = TI.SmallTalk.reply(r0, { now: Date.now(), openCount: openItems().length, seed: Math.floor(Date.now() / 1000) });
+      if (stk) { vreply(stk, fromVoice); return; }
     }
     var sl = p.slots;
     switch (p.intent) {
@@ -1717,7 +1723,7 @@
       reply(q, true); say(q);
       sheet('Arama onayı', [{ html: '<p class="who">📞 <b>' + esc(job.name) + '</b><small>' + esc(job.num) + '</small></p><p>' + esc(job.name) + ' aransın mı?</p>' },
         { label: '📞 Evet, ara', primary: true, fn: function () { doCall(job); } },
-        { label: 'Vazgeç', fn: function () { reply('Emredersiniz komutanım, arama iptal edildi.', true); } }]);
+        { label: 'Vazgeç', fn: function () { reply('İptal edildi komutanım, arama yapılmadı.', true); } }]);
       return;
     }
     var body = job.body;

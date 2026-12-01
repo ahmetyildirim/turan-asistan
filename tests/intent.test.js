@@ -151,6 +151,21 @@ eq('oturum iptali: value kalıcı yazar', T.Speech.apply(1, 1.4, { value: 0.75 }
 eq('uyanma sözcüğünü aç', [I('uyanma sözcüğünü aç'), P('uyanma sözcüğünü aç').slots.key, P('uyanma sözcüğünü aç').slots.value, P('uyanma sözcüğünü aç').localOnly], ['setting', 'wakeWord', true, true]);
 eq('uyanma sözcüğünü kapat', P('Turan, uyanma sözcüğünü kapat').slots, { key: 'wakeWord', value: false, localOnly: true });
 
+// --- v1.5.6 küçük sohbet (kural tabanlı) ---
+{
+  const ST = (s, c) => T.SmallTalk.reply(s, Object.assign({ now: NOW, openCount: 3, seed: 0 }, c || {}));
+  eq('sohbet: günaydın', ST('Günaydın Turan'), 'Günaydın komutanım. Emrinizdeyim.');
+  eq('sohbet: nasılsın', /komutanım/.test(ST('Turan nasılsın')), true);
+  eq('sohbet: teşekkürler', /komutanım/.test(ST('teşekkürler')), true);
+  eq('sohbet: saat kaç', ST('saat kaç'), 'Saat 10:00 komutanım.');
+  eq('sohbet: günlerden ne', ST('bugün günlerden ne'), 'Bugün 1 Aralık 2026, Salı komutanım.');
+  eq('sohbet: kaç görevim var', ST('kaç görevim var'), 'Açık 3 göreviniz var komutanım.');
+  eq('sohbet: görev cümlesi kapılmaz', ST('yarın toner sayımı görevi ekle'), null);
+  eq('sohbet: not cümlesi kapılmaz', ST('nasılsın diye Ahmet’e mesaj yaz'), null);
+  eq('sohbet: uzun cümle null', ST('günaydın bugün toplantıya geç kalacağım bunu not al'), null);
+  eq('sohbet: parse hâlâ görev', I('yarın toner sayımı görevi ekle'), 'task_add');
+}
+
 console.log(`\n${n - fail}/${n} geçti`);
 
 process.exit(fail ? 1 : 0);

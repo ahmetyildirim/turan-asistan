@@ -398,8 +398,10 @@
 
   // ---------- askerî üslupta yanıtlar ----------
   var SAY = {
-    added: function (x) { return 'Emredersiniz komutanım. “' + x.text + '” görevi kaydedildi' + (x.due ? ', son tarih ' + x.dueText : '') + '. Arz ederim.'; },
-    noted: function (x) { return 'Emredersiniz komutanım. Not alındı: ' + x.text + '. Arz ederim.'; },
+    added: function (x) { return 'Kaydediyorum komutanım. “' + x.text + '” görevi kaydedildi' + (x.due ? ', son tarih ' + x.dueText : '') + '. Arz ederim.'; },
+    noted: function (x) { return 'Not alıyorum komutanım. Kaydedildi: ' + x.text + '. Arz ederim.'; },
+    unclear: 'Anlaşılmadı komutanım, tekrar eder misiniz?',
+    cancelled: 'İptal edildi komutanım.',
     closed: function (x) { return 'Emredersiniz komutanım. “' + x.text + '” tamamlandı olarak kapatıldı. Arz ederim.'; },
     ask: function (opts) { return 'Komutanım, birden fazla görev eşleşti: ' + opts.map(function (o, i) { return (i + 1) + ') ' + String(o.text).replace(/[.\s]+$/, ''); }).join('; ') + '. Hangisini kapatayım? Arz ederim.'; },
     confirm: function (x) { return 'Komutanım, “' + x.text + '” görevini kapatayım mı? Arz ederim.'; },
@@ -409,6 +411,42 @@
     gizli: 'Emredersiniz komutanım. Gizli Hat açılıyor; Gizli Hat yazışmaları sesle ya da bulutla işlenmez.'
   };
 
+  // ---------- v1.5.6 küçük sohbet (kural tabanlı, sıfır boyut, çevrimdışı) ----------
+  // Yalnızca kısa, açıkça sohbet olan cümlelere yanıt verir; görev/not cümlelerini asla kapmaz (parse "unknown" dediğinde çalışır).
+  var SmallTalk = (function () {
+    function norm(s) { return fold(String(s || '')).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(); }
+    function strip(n) { return n.replace(/^(emir eri turan|hey turan|hay turan|ey turan|turan)\s+/, '').replace(/\s+(turan|komutanim)$/, '').trim(); }
+    function pick(a, seed) { return a[(seed || 0) % a.length]; }
+    var DAYN = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+    var MONN = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+    function reply(raw, ctx) {
+      ctx = ctx || {};
+      var n = strip(norm(raw)); if (!n || n.split(' ').length > 7) return null;
+      var seed = (ctx.seed != null ? ctx.seed : (n.length));
+      var ip = ctx.now ? istParts(new Date(ctx.now)) : null;
+      if (/^(gunaydin|iyi sabahlar)$/.test(n)) return 'Günaydın komutanım. Emrinizdeyim.';
+      if (/^(iyi aksamlar|tunaydin|iyi gunler)$/.test(n)) return 'Size de komutanım. Emrinizdeyim.';
+      if (/^(iyi geceler|hayirli geceler)$/.test(n)) return 'İyi geceler komutanım. Nöbetteyim.';
+      if (/^(merhaba|selam|selamun aleykum|selamlar|hey|alo)$/.test(n)) return pick(['Merhaba komutanım, emredin.', 'Selamlar komutanım, dinliyorum.'], seed);
+      if (/^(nasilsin|naber|ne haber|nasil gidiyor|iyi misin|keyifler nasil|hal hatir)( bakalim| komutanim)?$/.test(n)) return pick(['İyiyim komutanım, emrinize amadeyim. Siz nasılsınız?', 'İyiyim komutanım, göreve hazırım. Emredin.'], seed);
+      if (/^(ben iyiyim|iyiyim|idare eder|yorgunum|cok yorgunum|canim sikkin|moralim bozuk|moralim bozuk turan)$/.test(n)) return /(yorgun)/.test(n) ? 'Biraz dinlenin komutanım; görevler beklemeye alınabilir. Emrinizdeyim.' : /(moral|sikkin)/.test(n) ? 'Her zorluk geçer komutanım, ben yanınızdayım. Küçük bir adımla başlayalım.' : 'Sevindim komutanım. Emredin.';
+      if (/^(tesekkurler|tesekkur ederim|sag ol|sagol|eyvallah|saol|cok sagol|eline saglik)$/.test(n)) return pick(['Görevimdir komutanım.', 'Rica ederim komutanım, her zaman.'], seed);
+      if (/^(sen kimsin|kimsin|adin ne|sen nesin|kendini tanit|adin nedir)$/.test(n)) return 'Ben Emir Eri Turan komutanım; görev, not ve hatırlatmalarınızı takip eden çevrimdışı asistanınızım.';
+      if (/^(beni duyuyor musun|duyuyor musun|orada misin|burada misin|var misin)$/.test(n)) return 'Sizi net duyuyorum komutanım. Emredin.';
+      if (/^(ne yapabilirsin|neler yapabilirsin|yardim|ne ise yararsin|bana nasil yardimci olabilirsin)$/.test(n)) return 'Görev eklerim, notları kaydederim, hatırlatma kurarım, tekmil veririm komutanım. Örneğin “yarın saat 10’da toplantı hatırlat” diyebilirsiniz.';
+      if (/^(saat kac|saati soyle|saat ne|saat kac oldu)$/.test(n) && ip) return 'Saat ' + String(ip.h).padStart(2, '0') + ':' + String(ip.min).padStart(2, '0') + ' komutanım.';
+      if (/^(bugun gunlerden ne|gunlerden ne|bugun hangi gun|bugun ayin kaci|tarih ne|bugunun tarihi ne|bugun ne gunu)$/.test(n) && ip) return 'Bugün ' + ip.d + ' ' + MONN[ip.m - 1] + ' ' + ip.y + ', ' + DAYN[ip.wd] + ' komutanım.';
+      if (/^(kac gorevim var|kac isim var|kac acik gorev var|bekleyen gorev var mi|gorevim var mi|isim var mi)$/.test(n) && ctx.openCount != null) return ctx.openCount ? 'Açık ' + ctx.openCount + ' göreviniz var komutanım.' : 'Açık göreviniz yok komutanım.';
+      if (/^(bana moral ver|moral ver|beni motive et|motive et|bir sey soyle|bana bir sey soyle)$/.test(n)) return pick(['Disiplin motivasyondan güçlüdür komutanım; bugün tek bir görevi bitirmek yeter.', 'Zor işler küçük adımlarla biter komutanım. Başlayın, ben takipteyim.', 'Siz yeter ki emredin komutanım, gerisi bende.'], seed);
+      if (/^(sus|sessiz ol|kapat sunu)$/.test(n)) return null;
+      if (/^(hosca kal|gule gule|gorusuruz|iyi calismalar|kendine iyi bak)$/.test(n)) return 'Görüşmek üzere komutanım. Emrinize amadeyim.';
+      if (/^(afiyet olsun)$/.test(n)) return 'Teşekkürler komutanım.';
+      if (/^(harikasin|aferin|bravo|cok iyisin)$/.test(n)) return 'Teşekkür ederim komutanım, görevimin gereği.';
+      return null;
+    }
+    return { reply: reply, norm: norm };
+  })();
+
   return { parse: parse, clean: clean, parseWhen: parseWhen, ymd: ymd, istParts: istParts, classify: classify, matchTasks: matchTasks, decideMatch: decideMatch,
-    parseAnswer: parseAnswer, parseSetting: parseSetting, fold: fold, SAY: SAY, Speech: Speech, _taskSlots: taskSlots };
+    parseAnswer: parseAnswer, parseSetting: parseSetting, fold: fold, SAY: SAY, Speech: Speech, SmallTalk: SmallTalk, _taskSlots: taskSlots };
 });

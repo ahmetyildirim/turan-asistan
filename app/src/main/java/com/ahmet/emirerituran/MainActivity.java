@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
                 if (pendingView != null) { route(pendingView); pendingView = null; }
                 ui.postDelayed(() -> Updater.autoCheck(MainActivity.this), 4000);
                 // Ses motorunu arka planda, açılıştan sonra ısıt; hata uygulamayı asla kapatmaz.
-                ui.postDelayed(() -> { try { if (tts != null && !locked) tts.preload(null, null); } catch (Throwable ignored) {} }, 8000);
+                ui.postDelayed(() -> { try { if (tts != null && !locked) tts.preload(null, null); } catch (Throwable ignored) {} }, 3000);
                 for (String code : pendingJs) web.evaluateJavascript(code, null);
                 pendingJs.clear();
             }
@@ -641,6 +641,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void speak(final String text) {
             ui.post(() -> {
                 if (tts == null) tts = new TuranTts(MainActivity.this);
+                // v1.5.6: konuşurken mikrofon açık kalmasın (Turan kendi sesini duymasın); bitince JS yeniden dinletir.
+                try { if (voice != null && voice.active()) { voice.stop(); js("window.__turanVoicePaused && window.__turanVoicePaused()"); } } catch (Throwable ignored) {}
                 tts.speak(text, MainActivity.this::ttsFinished);
             });
         }

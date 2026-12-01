@@ -77,8 +77,15 @@ public class WakeLogicTest {
     }
 
     @Test public void phrasesAndLicensingConstants() {
-        assertTrue(WakeLogic.PROMPT.contains("emret komutanım"));
-        assertEquals("Emredersiniz komutanım, kaydettim", WakeLogic.SAVED);
+        assertEquals("Emredin komutanım, dinliyorum", WakeLogic.PROMPT);
+        assertEquals("Not alıyorum komutanım", WakeLogic.NOTING);
+        assertEquals("Kaydediyorum komutanım", WakeLogic.SAVING);
+        assertEquals("Kaydedildi komutanım", WakeLogic.SAVED);
+        assertEquals("İptal edildi komutanım", WakeLogic.CANCELLED);
+        assertEquals("Anlaşılmadı komutanım, tekrar eder misiniz", WakeLogic.UNCLEAR);
+        for (String s : new String[]{WakeLogic.PROMPT, WakeLogic.NOTING, WakeLogic.SAVING, WakeLogic.SAVED,
+                WakeLogic.CANCELLED, WakeLogic.UNCLEAR, WakeLogic.NOTHING, WakeLogic.ASK})
+            assertTrue(s, s.toLowerCase(new java.util.Locale("tr")).contains("komutanım"));
         assertTrue(WakeLogic.SPOT_GRAMMAR.contains("turan"));
         assertTrue(WakeLogic.SPOT_GRAMMAR.contains("[unk]"));
     }
