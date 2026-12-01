@@ -7,9 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.3 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub, Drive'a sığmadı) | [turan-asistan-1.5.3-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.3/turan-asistan-1.5.3-arm64.apk) |
-| v1.5.3 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.3.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.3/turan-asistan-1.5.3.apk) |
-| v1.5.3 Linux AppImage (x86_64, manifeste GİRMEZ) | `17OLIRB4ANONKWi41yaqtftaAeUHfD7Wd` |
+| v1.5.4 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.4-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.4/turan-asistan-1.5.4-arm64.apk) |
+| v1.5.4 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.4.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.4/turan-asistan-1.5.4.apk) |
+| v1.5.4 Linux AppImage (x86_64, manifeste GİRMEZ) | `14ZloBFeke2ZZ23A6eG9eJjrqSCFDCV1A` |
+| v1.5.3 (çekildi: arm64 açılış çökmesi, TUR-9) arm64 / tam APK | GitHub release v1.5.3 / AppImage `17OLIRB4ANONKWi41yaqtftaAeUHfD7Wd` |
 | v1.5.2 arm64 / tam APK / AppImage (eski) | `1mZ7lKNZ35fimi__We7wLE26tshIBzCKy` / `1Ka2xaaS6jhe2sGZs-0OfgoCM8CCsH34B` / `1g9mS6qbp1g24b5DgBIxJhzZyeo2u5nEx` |
 | v1.5.1 arm64 / tam APK / AppImage (eski) | `1OPY_eGRsxMFLaXoByjSvAVv9ANMV-2z_` / `1S2ky7XjDbrdN8wLJ2lMvVaUcqeOpeQw2` / `1Iel-6smZexQJqhusoWQLYWADAEvo_OAR` |
 | v1.5.0 arm64 / tam APK / AppImage (eski) | `1hsVEfQB6gPJjxXp73BKuhh3AfSPM0Nhz` / `1bgHSG2WaL7yDcZjf4p_fw9_2yIBmNtvM` / `1b1hILP9dzYesoBnu5eOLrTaVwyam8C6E` |
@@ -76,3 +77,7 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 - Preload yalnız `window.TuranDesktop = {platform, version}` verir; Android köprüsü (`TuranNative`) yoktur. Web arayüzü `html.desktop` sınıfıyla Android'e özgü bölümleri gizler, “Linux sürümünde desteklenmiyor” notunu gösterir (web kaynağında `D`/`NA` değişkenleri, `.desktop-only`/`.desktop-hide` sınıfları).
 - Kutuda FUSE yoktur: test `APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a … --no-sandbox` ile yapılır. `TURAN_SCREENSHOT=/yol.png TURAN_QUIT=1` ortam değişkenleri ekran görüntüsü alıp çıkar; `TURAN_DEBUG=1` tüm web konsolunu yazar (hatalar her zaman yazılır).
 - İmza yoktur (AppImage imzası gerekmez); güncelleyici yoktur.
+
+## 1.5.4 notu (TUR-9)
+- 1.5.3 arm64 APK'sı `-Pslim` (R8) ile derlendiğinde sherpa-onnx sınıfları yeniden adlandırıldı; yerel kod `OfflineTtsModelConfig`'i bulamayıp açılışta SIGABRT verdi. Tam APK etkilenmedi.
+- `proguard-rules.pro` sherpa-onnx/Vosk/JNA'yı korur; `tools/release.sh` bu sınıflar APK'da yoksa sürüm çıkarmaz. `-Pslim` derlemeyi öykünücüde (`-Pemu -Pslim`) denemeden yayınlama.
