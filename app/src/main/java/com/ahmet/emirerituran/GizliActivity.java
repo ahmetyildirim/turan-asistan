@@ -115,6 +115,7 @@ public class GizliActivity extends Activity {
         super.onPause(); pausedAt = System.currentTimeMillis();
         GizliNet n = GizliNet.get(this); n.ui = null;
         if (n.visibleChat >= 0) n.chatOpen(n.visibleChat, false);
+        if (n.groups.visibleGid != null) n.groups.open(n.groups.visibleGid, false);
         js("__gzPause");
     }
     @Override protected void onDestroy() { if (web != null) { web.clearCache(true); web.destroy(); } super.onDestroy(); }
@@ -238,6 +239,47 @@ public class GizliActivity extends Activity {
             return a.toString();
         }
         @JavascriptInterface public long send(long cid, String text) { return allowed() ? net().sendText(cid, text) : -1; }
+
+        // ----- v1.5.3 gruplar -----
+        @JavascriptInterface public String groups() { return allowed() ? net().groups.list().toString() : "[]"; }
+        @JavascriptInterface public String group(String gid) {
+            if (!allowed()) return "{}";
+            org.json.JSONObject o = net().groups.detail(gid);
+            return o == null ? "{}" : o.toString();
+        }
+        @JavascriptInterface public String createGroup(String name, String memberIdsJson) {
+            if (!allowed()) return err("Kilitli");
+            try {
+                org.json.JSONArray ids = memberIdsJson == null || memberIdsJson.isEmpty() ? new org.json.JSONArray() : new org.json.JSONArray(memberIdsJson);
+                String gid = net().groups.create(name, ids);
+                if (gid == null) return err("Grup kurulamadı. En az bir onaylı kişi seçin ve ad girin.");
+                return GizliNet.j("ok", true, "gid", gid).toString();
+            } catch (Exception e) { return err(String.valueOf(e.getMessage())); }
+        }
+        @JavascriptInterface public void openGroup(String gid, boolean visible) { if (allowed()) net().groups.open(gid, visible); }
+        @JavascriptInterface public String groupMessages(String gid, long before) { return allowed() ? net().groups.messages(gid, before).toString() : "[]"; }
+        @JavascriptInterface public long sendGroup(String gid, String text) { return allowed() ? net().groups.sendText(gid, text) : -1; }
+        @JavascriptInterface public String groupAction(String gid, String action, String arg) {
+            if (!allowed()) return err("Kilitli");
+            String e = null;
+            switch (action == null ? "" : action) {
+                case "rename": e = net().groups.rename(gid, arg); break;
+                case "add": e = net().groups.addMember(gid, arg); break;
+                case "remove": e = net().groups.removeMember(gid, arg); break;
+                case "leave": e = net().groups.leave(gid); break;
+                default: return err("Bilinmeyen işlem");
+            }
+            return e == null ? "{\"ok\":true}" : err(e);
+        }
+        @JavascriptInterface public boolean groupVoice(String gid, String path) {
+            if (!allowed() || path == null) return false;
+            try {
+                java.io.File f = new java.io.File(path);
+                byte[] b = GizliStore.readAll(new java.io.FileInputStream(f));
+                return net().groups.sendVoice(gid, b, "audio/ogg") > 0;
+            } catch (Exception e) { return false; }
+        }
+
         @JavascriptInterface public void pickFile(long cid) {
             if (!allowed()) return; fileCid = cid;
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");

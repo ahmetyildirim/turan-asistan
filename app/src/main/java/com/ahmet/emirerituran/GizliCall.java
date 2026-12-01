@@ -216,6 +216,8 @@ final class GizliCall {
             rec.startRecording();
             if (opus) {
                 MediaFormat f = MediaFormat.createAudioFormat("audio/opus", rate, 1); f.setInteger(MediaFormat.KEY_BIT_RATE, 16000); f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, frame * 2);
+                try { f.setInteger(MediaFormat.KEY_COMPLEXITY, 8); } catch (Exception ignored) {}
+                try { f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR); } catch (Exception ignored) {}
                 enc = MediaCodec.createEncoderByType("audio/opus"); enc.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); enc.start();
             }
             short[] buf = new short[frame]; byte[] bb = new byte[frame * 2]; List<byte[]> frames = new ArrayList<>(); int seq = 0; long pts = 0;
@@ -311,8 +313,9 @@ final class GizliCall {
             while (audioOn) {
                 int buffered = 0; for (short[] s : pcm) buffered += s.length;
                 int ms = buffered * 1000 / Math.max(1, playRate);
-                if (!primed) { if (ms < 300) { Thread.sleep(20); continue; } primed = true; }
-                if (ms > 1000) { while (ms > 350) { short[] d = pcm.poll(); if (d == null) break; ms -= d.length * 1000 / Math.max(1, playRate); } }
+                int need = rtt > 800 ? 400 : (rtt > 0 && rtt < 400 ? 200 : 300);
+                if (!primed) { if (ms < need) { Thread.sleep(20); continue; } primed = true; }
+                if (ms > 800) { while (ms > need + 80) { short[] d = pcm.poll(); if (d == null) break; ms -= d.length * 1000 / Math.max(1, playRate); } }
                 short[] s = pcm.poll(200, TimeUnit.MILLISECONDS);
                 if (s == null) { primed = false; continue; }
                 t.write(s, 0, s.length);

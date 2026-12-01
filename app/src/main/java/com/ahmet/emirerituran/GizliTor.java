@@ -39,6 +39,8 @@ final class GizliTor {
     volatile int socks = -1, progress = 0;
     volatile String phase = "Kapalı", onionId = null, error = null;
     volatile boolean ready = false, published = false, eventsSet = false;
+    /** v1.5.3: ADD_ONION, bootstrap %100 olmasa da kontrol bağlantısı açılınca denenir. */
+    private volatile boolean publishStarted = false;
     private Listener listener;
     private Thread poller;
     private final Map<String, JSONObject> relayCache = new HashMap<>();
@@ -50,7 +52,7 @@ final class GizliTor {
 
     private final ServiceConnection conn = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, IBinder b) { svc = ((TorService.LocalBinder) b).getService(); startPoller(); }
-        @Override public void onServiceDisconnected(ComponentName n) { svc = null; ctl = null; ready = false; published = false; phase = "Tor durdu"; fire(); }
+        @Override public void onServiceDisconnected(ComponentName n) { svc = null; ctl = null; ready = false; published = false; publishStarted = false; phase = "Tor durdu"; fire(); }
     };
 
     /** Tor'u başlatır (süreç ömrü boyunca bağlı kalır; çevrimdışıyken ağ kapatılır). */
@@ -68,7 +70,7 @@ final class GizliTor {
 
     /** Ağı kapatır ve onion hizmetini kaldırır (Tor kütüphanesi bellekte kalır). */
     synchronized void stop() {
-        wantOnline = false; ready = false; published = false; phase = "Çevrimdışı"; progress = 0;
+        wantOnline = false; ready = false; published = false; publishStarted = false; phase = "Çevrimdışı"; progress = 0;
         final String oid = onionId; onionId = null;
         new Thread(() -> {
             try { TorControlConnection c = ctl; if (c != null) { if (oid != null) synchronized (GizliTor.this) { c.delOnion(oid); } conf("DisableNetwork", "1"); } } catch (Exception ignored) {}
@@ -83,7 +85,8 @@ final class GizliTor {
             // SocksPort: ExtendedErrors (onion hata kodları 0xF0–0xF7 → akıllı yeniden deneme); HTTPTunnelPort kapalı (gereksiz yerel dinleyici yok).
             // Bağlantı dolgusu (ConnectionPadding), vanguards-lite ve guard kalıcılığı Tor varsayılanında bırakılır (karşı istihbarat korumaları).
             String rc = "ClientOnly 1\nSafeLogging 1\nLog warn stdout\nDisableNetwork 0\n"
-                    + "KeepalivePeriod 120\nSocksPort auto ExtendedErrors\nHTTPTunnelPort 0\n";
+                    + "KeepalivePeriod 120\nSocksPort auto ExtendedErrors\nHTTPTunnelPort 0\n"
+                    + "FetchDirInfoEarly 1\nFetchDirInfoExtraEarly 1\n";
             try (FileOutputStream o = new FileOutputStream(f)) { o.write(rc.getBytes("UTF-8")); }
         } catch (Exception e) { error = "torrc yazılamadı"; }
     }
@@ -102,6 +105,11 @@ final class GizliTor {
                         String bp = info("status/bootstrap-phase");
                         int p = intArg(bp, "PROGRESS"); String sum = strArg(bp, "SUMMARY");
                         if (p >= 0 && !published) { progress = p; phase = p >= 100 ? (ready ? "Tor bağlı · onion yayınlanıyor" : "Tor bağlı") : "Tor'a bağlanıyor %" + p + (sum != null ? " · " + trSummary(sum) : ""); }
+                        // v1.5.3: kontrol bağlantısı açılır açılmaz onion'ı yayınla (SOCKS hâlâ bootstrap 100'ü bekler)
+                        if (!publishStarted && !published && onionId == null) {
+                            publishStarted = true;
+                            GizliNet.get(ctx).onTorReady();
+                        }
                         if (p >= 100 && !ready) {
                             // torrc'deki SocksPort (ExtendedErrors) varsayılan dosyadakini geçersiz kılar → gerçek port Tor'dan okunur
                             socks = -1;
@@ -154,6 +162,8 @@ final class GizliTor {
         return onionId;
     }
 
+    void allowPublishRetry() { if (onionId == null) publishStarted = false; }
+    boolean hasControl() { return ctl != null; }
     private void conf(String k, String v) throws Exception { TorControlConnection c = ctl; if (c != null) synchronized (this) { c.setConf(k, v); } }
     String info(String k) { try { TorControlConnection c = ctl; if (c == null) return null; synchronized (this) { return c.getInfo(k); } } catch (Exception e) { return null; } }
 

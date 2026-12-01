@@ -10,6 +10,7 @@ import android.net.LocalSocketAddress;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Build;
+import android.os.PowerManager;
 
 import androidx.core.app.NotificationCompat;
 
@@ -46,7 +47,7 @@ import java.util.concurrent.Executors;
 final class GizliNet {
     interface Ui { void event(String type, JSONObject data); }
 
-    static final int T_MSG = 1, T_ACK = 2, T_FILE = 3, T_CHUNK = 4, T_FEND = 5, T_ACCEPT = 6, T_TTL = 7, T_CALL = 8, T_AUDIO = 9, T_PING = 10, T_PONG = 11;
+    static final int T_MSG = 1, T_ACK = 2, T_FILE = 3, T_CHUNK = 4, T_FEND = 5, T_ACCEPT = 6, T_TTL = 7, T_CALL = 8, T_AUDIO = 9, T_PING = 10, T_PONG = 11, T_GRP = 12;
     static final long MAX_FILE = 50L * 1024 * 1024;
 
     private static GizliNet inst;
@@ -74,9 +75,10 @@ final class GizliNet {
     volatile long lastRotate = System.currentTimeMillis(), visibleChat = -1;
     private final ExecutorService bulk = Executors.newSingleThreadExecutor();
     final GizliCall call;
+    final GizliGroups groups;
 
     static synchronized GizliNet get(Context c) { if (inst == null) inst = new GizliNet(c.getApplicationContext()); return inst; }
-    private GizliNet(Context c) { ctx = c; call = new GizliCall(this); GizliTor.get(c).setListener(() -> { emit("tor", tor().status()); GizliService.update(ctx); }); }
+    private GizliNet(Context c) { ctx = c; call = new GizliCall(this); groups = new GizliGroups(this); GizliTor.get(c).setListener(() -> { emit("tor", tor().status()); GizliService.update(ctx); }); }
     GizliStore st() { return GizliStore.get(ctx); }
     GizliTor tor() { return GizliTor.get(ctx); }
 
@@ -137,15 +139,67 @@ final class GizliNet {
         if (n > 0) dlog("aborted stale dials n=" + n + " on " + why);
     }
     /** Onion tanımımız Tor ağına yüklendi (yeniden başlatma sonrası dahil): karşı taraflar bize ulaşabilir, biz de hemen deneriz. */
-    void onPublished() { resetBackoff("publish"); prefetch("publish"); }
+    void onPublished() { resetBackoff("publish"); prefetch("publish"); prebuild("publish"); }
     /** Uygulama ön plana geldi. */
-    void onForeground() { if (!running) return; resetBackoff("foreground"); prefetch("foreground"); }
+    void onForeground() { if (!running) return; resetBackoff("foreground"); prefetch("foreground"); prebuild("foreground"); }
 
     /**
      * Onaylı/eklenmiş kişilerin onion tanımlarını önceden indirir (HSFETCH). Bağlantı kurulmaz. Gelen (onaylanmamış) istekler için yapılmaz.
      * Kişi başına 5 dk'da en fazla bir kez, en son etkin 12 kişi.
      */
+    private boolean powerSave() {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isPowerSaveMode();
+        } catch (Exception e) { return false; }
+    }
+    /** Pil durumuna göre boşta oturum ömrü (eski sabit 180 sn yerine). Yoklama ile 100 sn ölü kuralı aşılmaz. */
+    private long idleLimitMs() {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                if (android.os.Build.VERSION.SDK_INT >= 23 && pm.isDeviceIdleMode()) return 5 * 60 * 1000L;
+                if (pm.isPowerSaveMode()) return 8 * 60 * 1000L;
+            }
+        } catch (Exception ignored) {}
+        return 15 * 60 * 1000L;
+    }
+    private final Map<Long, Long> lastPre = new HashMap<>();
+    private boolean shouldPrebuild(GizliStore.Contact k, long now) {
+        if (!k.ok() || powerSave()) return false;
+        synchronized (lastPre) { Long lp = lastPre.get(k.id); if (lp != null && now - lp < 180000) return false; }
+        List<GizliStore.Contact> l = new ArrayList<>();
+        for (GizliStore.Contact c : st().contacts()) if (c.ok()) l.add(c);
+        Collections.sort(l, (a, b) -> Long.compare(b.last, a.last));
+        int i = 0;
+        for (GizliStore.Contact c : l) { if (i++ >= 4) break; if (c.id == k.id) return true; }
+        return false;
+    }
+
+    /**
+     * Sık görüşülen onaylı kişiler için devreyi önceden kurar (pil tasarrufunda yapılmaz).
+     * SOCKS unix soketi kullanılmaz; giden bağlantı TCP SocksPort üzerindendir.
+     */
+    void prebuild(final String why) {
+        final GizliTor t = tor(); if (!running || !t.ready || powerSave()) return;
+        new Thread(() -> {
+            try {
+                List<GizliStore.Contact> l = new ArrayList<>();
+                for (GizliStore.Contact k : st().contacts()) if (k.ok()) l.add(k);
+                Collections.sort(l, (a, b) -> Long.compare(b.last, a.last));
+                int n = 0; long now = System.currentTimeMillis();
+                for (GizliStore.Contact k : l) {
+                    if (n >= 4) break;
+                    if (online(k.id) || connecting.contains(k.id)) continue;
+                    synchronized (lastPre) { Long lp = lastPre.get(k.id); if (lp != null && now - lp < 180000) continue; lastPre.put(k.id, now); }
+                    startConnect(k, false); n++;
+                }
+                dlog("prebuild " + why + " n=" + n);
+            } catch (Exception ignored) {}
+        }, "gz-prebuild").start();
+    }
     void prefetch(final String why) {
+
         final GizliTor t = tor(); if (!running || !t.ready) return;
         new Thread(() -> {
             try {
@@ -172,7 +226,7 @@ final class GizliNet {
                 openServer();
                 tor().publish(s.seed(), "unix:" + sockFile.getAbsolutePath());
                 emit("tor", tor().status());
-            } catch (Exception e) { tor().error = "Onion yayınlanamadı: " + e.getMessage(); emit("tor", tor().status()); }
+            } catch (Exception e) { tor().error = "Onion yayınlanamadı: " + e.getMessage(); tor().allowPublishRetry(); emit("tor", tor().status()); }
         }, "gz-publish").start();
     }
 
@@ -439,6 +493,7 @@ final class GizliNet {
     }
 
     private void flush(Session s) throws IOException {
+        try { groups.flush(s); } catch (Exception e) { dlog("grp flush " + e.getMessage()); }
         long cid = s.k.id;
         synchronized (s) {
             GizliStore.Contact k = st().contact(cid);
@@ -546,6 +601,11 @@ final class GizliNet {
             case T_TTL: {
                 int ttl = Math.max(0, new JSONObject(new String(p, StandardCharsets.UTF_8)).optInt("ttl"));
                 if (ttl != k.ttl) { k.ttl = ttl; st().updContact(k); sysMsg(k, "Karşı taraf kaybolan mesaj süresini değiştirdi: " + ttlText(ttl)); emit("contacts", null); }
+                break;
+            }
+            case T_GRP: {
+                JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
+                groups.onFrame(k, o);
                 break;
             }
             case T_PING: s.sendJ(T_PONG, new JSONObject(new String(p, StandardCharsets.UTF_8))); break;
@@ -754,7 +814,7 @@ final class GizliNet {
                     for (GizliStore.Contact k : st().contacts()) {
                         if ("blocked".equals(k.state)) continue;
                         boolean want = openChats.contains(k.id) || k.pendAccept || k.pendTtl || call.wants(k.id)
-                                || (!"in".equals(k.state) && st().hasPending(k.id));
+                                || (!"in".equals(k.state) && (st().hasPending(k.id) || (k.pub != null && st().hasPendingGroup(k.pub))));
                         boolean active = openChats.contains(k.id) || call.activeCid() == k.id;
                         boolean inCall = call.activeCid() == k.id;
                         for (Session x : sessions(k.id)) {
@@ -773,11 +833,16 @@ final class GizliNet {
                         if (migrateStep(k, now)) continue;
                         Session s = session(k.id);
                         if (s != null) {
-                            boolean idle = !want && call.activeCid() != k.id && now - Math.max(s.lastRx, s.lastTx) > 180000;
+                            boolean idle = !want && call.activeCid() != k.id && now - Math.max(s.lastRx, s.lastTx) > idleLimitMs();
                             if (idle) s.close();
+                            else if (call.activeCid() != k.id && now - Math.max(s.lastRx, s.lastTx) > 45000) {
+                                // boşta oturumu canlı tut: 100 sn ölü kuralı yoklamasız kapatmasın
+                                try { s.probe(); } catch (Exception e) { s.close(); }
+                            }
                             continue;
                         }
-                        if (!want || connecting.contains(k.id)) continue;
+                        boolean pre = !want && k.ok() && !powerSave() && shouldPrebuild(k, now);
+                        if ((!want && !pre) || connecting.contains(k.id)) continue;
                         Long nt; synchronized (backoff) { nt = nextTry.get(k.id); }
                         if (nt != null && now < nt) continue;
                         startConnect(k, false);

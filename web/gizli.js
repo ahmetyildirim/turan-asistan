@@ -118,6 +118,7 @@
     $('myId').textContent = S.st.id; $('myFp').textContent = 'Parmak izi: ' + S.st.fp;
     var list = J(G.contacts(), []); var box = $('contactList'); box.innerHTML = '';
     if (G.prefetch && S.st.online && Date.now() - (S.lastPrefetch || 0) > 60000) { S.lastPrefetch = Date.now(); G.prefetch(); }
+    renderGroups();
     $('noContacts').classList.toggle('hidden', list.length > 0);
     list.sort(function (a, b) { return (b.state === 'in') - (a.state === 'in') || b.last - a.last; });
     list.forEach(function (c) {
@@ -131,6 +132,36 @@
     });
   }
 
+  function renderGroups() {
+    if (!G.groups) { if ($('noGroups')) $('noGroups').classList.remove('hidden'); return; }
+    var list = J(G.groups(), []); var box = $('groupList'); if (!box) return; box.innerHTML = '';
+    $('noGroups').classList.toggle('hidden', list.length > 0);
+    list.sort(function (a, b) { return (b.last || 0) - (a.last || 0); });
+    list.forEach(function (g) {
+      var d = document.createElement('div'); d.className = 'ct';
+      var st = g.state === 'closed' ? '<span class="tag">kapatıldı</span>' : g.role === 'admin' ? '<span class="tag">yönetici</span>' : '';
+      d.innerHTML = '<div class="av">G</div><div class="mid"><div class="ell"><b>' + esc(g.name) + '</b>' + st + '</div><div class="small muted ell">' + esc(g.preview || 'Grup hattı') + '</div></div>' +
+        (g.unread ? '<span class="badge">' + g.unread + '</span>' : '<span class="small muted">' + (g.last ? hhmm(g.last) : '') + '</span>');
+      d.onclick = function () { openGroup(g.gid); };
+      box.appendChild(d);
+    });
+  }
+  function newGroup() {
+    var cts = J(G.contacts(), []).filter(function (c) { return c.state === 'ok'; });
+    if (!cts.length) { toast('Grup kurmak için önce onaylı bir kişi ekleyin.'); return; }
+    var checks = cts.map(function (c) { return '<label class="row"><input type="checkbox" data-cid="' + c.cid + '"> ' + esc(c.name) + '</label>'; }).join('');
+    sheet('Grup kur', [
+      { html: '<p class="small muted">Grup, seçilen onaylı kişilerle kurulur. Her üye kendi ikili hattı üzerinden alır; yönetici üyeyi çıkarınca dönem anahtarı yenilenir.</p><input type="text" id="gName" placeholder="Grup adı (ör. Nöbet hattı)"><div class="mt">' + checks + '</div>' },
+      { label: 'Kur', cls: 'primary', keep: true, fn: function () {
+        var ids = []; document.querySelectorAll('#sheet input[type=checkbox]:checked').forEach(function (x) { ids.push(x.getAttribute('data-cid')); });
+        var r = J(G.createGroup($('gName').value, JSON.stringify(ids)), {});
+        if (!r.ok) { toast(r.error || 'Kurulamadı', 5000); return; }
+        closeSheet(); toast('Grup kuruldu.'); renderHome(); openGroup(r.gid);
+      } },
+      { label: 'Vazgeç' }
+    ]);
+    setTimeout(function () { if ($('gName')) $('gName').focus(); }, 50);
+  }
   function addContact(prefill) {
     sheet('Kişi ekle', [
       { html: '<p class="small muted">Karşı tarafın <b>0x</b> ile başlayan kimliğini yapıştırın (70 karakter) ya da QR kodunu tarayın.</p><textarea id="addId" rows="3" class="mono" placeholder="0x…"></textarea><input type="text" id="addAlias" placeholder="Takma ad (yalnız sizde görünür, örn. Mehmet)" style="margin-top:8px">' },
@@ -150,14 +181,68 @@
 
   // ---------- sohbet ----------
   function openChat(cid) {
+    if (S.gid) { G.openGroup(S.gid, false); S.gid = null; }
     S.cur = cid; S.prevHops = null; S.circ = null; show('vChat'); $('msgList').innerHTML = '';
     G.openChat(cid, true); loadChat(true); pollCircuit();
     clearInterval(S.timers.chat); S.timers.chat = setInterval(function () { if (S.view === 'vChat') { loadHeader(); tickTtl(); } }, 1000);
     clearInterval(S.timers.circ); S.timers.circ = setInterval(pollCircuit, 5000);
   }
-  function leaveChat() { if (S.cur) G.openChat(S.cur, false); S.cur = 0; clearInterval(S.timers.chat); clearInterval(S.timers.circ); show('vHome'); renderHome(); }
+  function groupMenu() {
+    var g = S.group || J(G.group(S.gid), {});
+    var items = [];
+    if (g.role === 'admin' && g.state === 'ok') {
+      items.push({ label: 'Adını değiştir', fn: function () {
+        prompt2('Grup adı', 'Yeni ad', g.name, 'Kaydet', function (v) {
+          var r = J(G.groupAction(S.gid, 'rename', v), {}); if (!r.ok) toast(r.error || 'Olmadı'); else { toast('Ad güncellendi.'); loadHeader(); }
+        });
+      }});
+      items.push({ label: 'Üye ekle', fn: function () {
+        var have = {}; (g.members || []).forEach(function (m) { have[m.id] = m.state; });
+        var cts = J(G.contacts(), []).filter(function (c) { return c.state === 'ok' && have[c.id] !== 'ok'; });
+        if (!cts.length) { toast('Eklenecek onaylı kişi yok.'); return; }
+        sheet('Üye ekle', cts.map(function (c) {
+          return { label: c.name, fn: function () { var r = J(G.groupAction(S.gid, 'add', String(c.cid)), {}); toast(r.ok ? 'Eklendi.' : (r.error || 'Eklenemedi')); loadChat(true); } };
+        }).concat([{ label: 'Vazgeç' }]));
+      }});
+      (g.members || []).forEach(function (m) {
+        if (m.role === 'admin' || m.state === 'removed' || m.state === 'left') return;
+        items.push({ label: 'Çıkar: ' + (m.alias || m.id.slice(0, 10)), fn: function () {
+          var r = J(G.groupAction(S.gid, 'remove', m.id), {}); toast(r.ok ? 'Çıkarıldı; anahtar yenilendi.' : (r.error || 'Olmadı')); loadChat(true);
+        }});
+      });
+    }
+    items.push({ label: g.role === 'admin' ? 'Grubu kapat ve ayrıl' : 'Gruptan ayrıl', cls: 'dangerBtn', fn: function () {
+      var r = J(G.groupAction(S.gid, 'leave', ''), {}); if (!r.ok) toast(r.error || 'Olmadı'); else { toast('Ayrıldınız.'); leaveChat(); }
+    }});
+    items.push({ label: 'Vazgeç' });
+    sheet(g.name || 'Grup', items);
+  }
+  function leaveChat() {
+    if (S.gid) { G.openGroup(S.gid, false); S.gid = null; }
+    if (S.cur) G.openChat(S.cur, false); S.cur = 0; clearInterval(S.timers.chat); clearInterval(S.timers.circ); show('vHome'); renderHome();
+  }
+  function openGroup(gid) {
+    if (S.cur) { G.openChat(S.cur, false); S.cur = 0; }
+    S.gid = gid; S.prevHops = null; S.circ = null; show('vChat'); $('msgList').innerHTML = '';
+    G.openGroup(gid, true); loadChat(true);
+    clearInterval(S.timers.chat); S.timers.chat = setInterval(function () { if (S.view === 'vChat') loadHeader(); }, 2000);
+    clearInterval(S.timers.circ);
+  }
 
   function loadHeader() {
+    if (S.gid) {
+      var g = J(G.group(S.gid), null); if (!g || !g.gid) { leaveChat(); return; } S.group = g; S.contact = null;
+      $('chatName').textContent = (g.role === 'admin' ? '★ ' : '') + g.name;
+      var n = (g.members || []).filter(function (m) { return m.state === 'ok' || m.state === 'pending'; }).length;
+      var sub = g.state === 'closed' ? 'grup kapatıldı' : g.state === 'left' || g.state === 'removed' ? 'artık üye değilsiniz' : (n + ' üye · ikili hat üzerinden, uçtan uca');
+      $('chatSub').textContent = sub;
+      if ($('circChip')) $('circChip').classList.add('hidden');
+      var b = $('chatBanner'); if (!b) return;
+      if (!(S.st && S.st.online)) { b.className = 'banner'; b.innerHTML = '⚪ Gizli Hat çevrimdışı. Grup iletileri kuyrukta bekler.'; return; }
+      b.classList.add('hidden');
+      return;
+    }
+    if ($('circChip')) $('circChip').classList.remove('hidden');
     var c = J(G.contact(S.cur), null); if (!c || !c.cid) { leaveChat(); return; } S.contact = c;
     $('chatName').textContent = (c.verified ? '✔ ' : '') + c.name;
     var sub = c.online ? '🟢 bağlı · uçtan uca şifreli' : c.connecting ? '🟡 Tor üzerinden bağlanıyor…' : '⚪ bağlı değil';
@@ -181,7 +266,7 @@
 
   function loadChat(scroll) {
     loadHeader();
-    var list = J(G.messages(S.cur, 0), []); var box = $('msgList');
+    var list = S.gid ? J(G.groupMessages(S.gid, 0), []) : J(G.messages(S.cur, 0), []); var box = $('msgList');
     var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     box.innerHTML = '';
     list.forEach(function (m) {
@@ -192,9 +277,12 @@
       if (m.kind === 'f') {
         body = (m.thumb ? '<img src="' + m.thumb + '" alt="">' : '') + '<div>📎 ' + esc(m.name) + ' · ' + size(m.size) + '</div>';
         var p = S.progress[m.id + ''] ; if (p && m.dir === 1 && m.st < 1) body += '<div class="prog">gönderiliyor %' + p + '</div>';
-      } else body = esc(m.text);
+      } else body = (S.gid && m.dir !== 1 && m.from ? '<div class="small muted">' + esc(m.from.slice(0, 10)) + '…</div>' : '') + (m.voice ? '🎙 ' : '') + esc(m.text);
       var stx = '';
-      if (m.dir === 1) stx = m.st === 0 ? ' <span title="Kuyrukta">🕓</span>' : m.st === 1 ? ' ✓' : m.st === 2 ? ' ✓✓' : ' <span class="st3">✓✓</span>';
+      if (m.dir === 1) {
+        if (S.gid && m.ack) stx = ' <span title="Teslim">' + (m.ack.delivered || 0) + '/' + (m.ack.n || 0) + '</span>';
+        else stx = m.st === 0 ? ' <span title="Kuyrukta">🕓</span>' : m.st === 1 ? ' ✓' : m.st === 2 ? ' ✓✓' : ' <span class="st3">✓✓</span>';
+      }
       d.innerHTML = body + '<div class="meta">' + (m.ttl ? '<span class="ttl">⏱</span> ' : '') + hhmm(m.ts) + stx + '</div>';
       d.onclick = function () { if (m.kind === 'f') openFile(m); };
       d.oncontextmenu = function (e) { e.preventDefault(); msgMenu(m); };
@@ -227,7 +315,8 @@
   }
   function send() {
     var t = $('msgInput').value; if (!t.trim()) return;
-    if (G.send(S.cur, t) < 0) { toast('Gönderilemedi.'); return; }
+    if (S.gid) { if (G.sendGroup(S.gid, t) < 0) { toast('Gönderilemedi. Grup kapalı olabilir.'); return; } }
+    else if (G.send(S.cur, t) < 0) { toast('Gönderilemedi.'); return; }
     $('msgInput').value = ''; autosize(); loadChat(true);
   }
   $('sendBtn').onclick = send;
@@ -357,7 +446,8 @@
     add: function () { addContact(''); },
     attach: function () { G.pickFile(S.cur); },
     call: doCall,
-    chatMenu: chatMenu,
+    chatMenu: function () { if (S.gid) groupMenu(); else chatMenu(); },
+    newGroup: newGroup,
     safety: function () { if (S.contact) safety(); },
     circuit: function () { pollCircuit(); renderCirc(); $('circOv').classList.remove('hidden'); },
     closeCirc: function () { $('circOv').classList.add('hidden'); },
@@ -383,7 +473,9 @@
     switch (type) {
       case 'tor': if (S.st) { renderTor(d, S.st.online); } break;
       case 'contacts': if (S.view === 'vHome') renderHome(); else if (S.view === 'vChat') loadHeader(); break;
-      case 'msgs': if (S.view === 'vChat' && (d.cid === S.cur || d.cid === -1)) loadChat(false); else if (S.view === 'vHome') renderHome(); break;
+      case 'groups': if (S.view === 'vHome') renderHome(); else if (S.view === 'vChat' && S.gid) loadHeader(); break;
+      case 'gmsgs': if (S.view === 'vChat' && S.gid && d.gid === S.gid) loadChat(false); else if (S.view === 'vHome') renderHome(); break;
+      case 'msgs': if (S.view === 'vChat' && !S.gid && (d.cid === S.cur || d.cid === -1)) loadChat(false); else if (S.view === 'vHome') renderHome(); break;
       case 'presence': if (S.view === 'vChat' && d.cid === S.cur) { loadHeader(); if (d.online) setTimeout(pollCircuit, 800); } else if (S.view === 'vHome') renderHome(); break;
       case 'rtt': S.rtt[d.cid] = d.rtt; break;
       case 'rotated': S.st && (S.st.lastRotate = d.at); setTimeout(pollCircuit, 3000); setTimeout(pollCircuit, 8000); setTimeout(pollCircuit, 15000); if (d.manual) toast('Tor devresi değiştirildi (' + d.closed + ' devre kapatıldı). Yeni röleler kuruluyor.', 4000); break;
@@ -394,7 +486,7 @@
   };
   window.__gzResume = function () { refresh(); };
   window.__gzPause = function () {};
-  window.__gzWiped = function () { S.cur = 0; S.view = ''; ['sheet', 'circOv', 'callOv', 'imgOv'].forEach(function (x) { $(x).classList.add('hidden'); }); refresh(); };
+  window.__gzWiped = function () { S.cur = 0; S.gid = null; S.view = ''; ['sheet', 'circOv', 'callOv', 'imgOv'].forEach(function (x) { $(x).classList.add('hidden'); }); refresh(); };
   window.__gzBack = function () {
     var ovs = ['sheet', 'circOv', 'imgOv']; for (var i = 0; i < ovs.length; i++) if (!$(ovs[i]).classList.contains('hidden')) { $(ovs[i]).classList.add('hidden'); return true; }
     if (S.view === 'vChat') { leaveChat(); return true; }
