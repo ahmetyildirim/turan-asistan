@@ -7,7 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.5 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.5-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.5/turan-asistan-1.5.5-arm64.apk) |
+| v1.5.6 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.6-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.6/turan-asistan-1.5.6-arm64.apk) |
+| v1.5.6 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.6.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.6/turan-asistan-1.5.6.apk) |
+| v1.5.6 Linux AppImage (x86_64, manifeste GİRMEZ) | `1MbBdsHCH2BcFhTQG7pOeOauH_eovBK5i` |
+| v1.5.5 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.5-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.5/turan-asistan-1.5.5-arm64.apk) |
 | v1.5.5 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.5.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.5/turan-asistan-1.5.5.apk) |
 | v1.5.5 Linux AppImage (x86_64, manifeste GİRMEZ) | `13il3Ylbd3cIAjCoKrz7a-2iAsyLhOosa` |
 | v1.5.4 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.4-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.4/turan-asistan-1.5.4-arm64.apk) |
@@ -88,3 +91,8 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 ## 1.5.5 notu (TUR-10)
 - 1.5.4’te uyanma sözcüğü servisi uygulama yeniden açılınca veya süreç öldükten sonra kendiliğinden kurulmuyordu; `MainActivity.onResume` artık `WakeWordService.sync()` çağırır.
 - Uyanma izni `REQ_WAKEMIC` ile istenir; verildiğinde uygulama içi dinleme başlamaz, “uygulama dinliyor” takılmaz.
+
+## 1.5.6 notu (TUR-11)
+- Sebep: `TuranTts.play()` AudioTrack tamponunu yazıp hemen `stop()+release()` çağırıyordu; ses ~0,14 sn çalıp kesiliyordu. Artık `getPlaybackHeadPosition` toplam kareye varana dek beklenir.
+- Askerî sesli yanıtlar, kural tabanlı kısa sohbet (`TuranIntent.SmallTalk`), TTS yedek bip+bildirim, konuşurken mikrofon durur.
+- Web kaynağı gerçeği `/workspace/emir-eri-turan`; `tools/sync-web.sh` `web/` klasörünü onunla ezer — web değişikliklerini orada da yap.
