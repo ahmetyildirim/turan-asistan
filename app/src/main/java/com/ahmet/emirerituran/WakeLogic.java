@@ -14,11 +14,14 @@ import java.util.regex.Pattern;
 final class WakeLogic {
     private WakeLogic() {}
 
-    static final String PROMPT = "Turan, emret komutanım, dinliyorum";
-    static final String SAVED = "Emredersiniz komutanım, kaydettim";
+    static final String PROMPT = "Emredin komutanım, dinliyorum";
+    static final String NOTING = "Not alıyorum komutanım";
+    static final String SAVING = "Kaydediyorum komutanım";
+    static final String UNCLEAR = "Anlaşılmadı komutanım, tekrar eder misiniz";
+    static final String SAVED = "Kaydedildi komutanım";
     static final String ASK = "Komutanım, kaydedeyim mi?";
-    static final String CANCELLED = "Emredersiniz komutanım, iptal ettim";
-    static final String NOTHING = "Komutanım, kaydedecek bir şey duymadım";
+    static final String CANCELLED = "İptal edildi komutanım";
+    static final String NOTHING = "Kaydedecek bir şey duymadım komutanım";
 
     /** Vosk kısıtlı dilbilgisi: uyanma sözcüğü + [unk] (yanlış kabulü azaltır, CPU düşük kalır). */
     static final String SPOT_GRAMMAR = "[\"hey turan\",\"hay turan\",\"ey turan\",\"emir eri turan\",\"turan\",\"[unk]\"]";

@@ -55,6 +55,13 @@ public class WakeWordService extends Service {
 
     static String uiState() { return uiState; }
 
+    private static volatile java.lang.ref.WeakReference<WakeWordService> INST = new java.lang.ref.WeakReference<>(null);
+    /** Uygulama içi seslendirme başladı/bitti: mikrofonu hemen bırak / kısa süre sonra geri al (kendi sesini duymasın). */
+    static void onTtsState() {
+        WakeWordService s = INST.get();
+        if (s != null) { s.h.post(s::apply); s.h.postDelayed(s::apply, 700); }
+    }
+
     static void sync(Context c) {
         Intent i = new Intent(c, WakeWordService.class).setAction(ACTION_SYNC);
         try {
@@ -74,7 +81,8 @@ public class WakeWordService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         stt = new TuranStt(this);
-        tts = new TuranTts(this);
+        INST = new java.lang.ref.WeakReference<>(this);
+        tts = new TuranTts(this, false);
         ensureCh();
         if (!startFg("hazırlanıyor")) { stopSelf(); return; }
         try { tts.preload(null, null); } catch (Throwable ignored) {}
@@ -138,6 +146,7 @@ public class WakeWordService extends Service {
         if (phoneCall()) return "telefon görüşmesi";
         if (gizliCall()) return "gizli hat araması";
         if (appListening && MainActivity.voiceActive()) return "uygulama dinliyor";
+        if (TuranTts.externalSpeaking() || System.currentTimeMillis() - TuranTts.externalEndMs() < 600) return "Turan konuşuyor";
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             return "mikrofon izni yok";
         return null;
@@ -237,8 +246,8 @@ public class WakeWordService extends Service {
         phase = Phase.PROMPT;
         stopMic();
         startFg("uyanıldı");
-        setUi("prompt", WakeLogic.PROMPT);
-        tts.speak(WakeLogic.PROMPT, () -> h.post(this::beginCapture));
+        setUi("prompt", capture.length() > 0 ? WakeLogic.NOTING : WakeLogic.PROMPT);
+        tts.speak(capture.length() > 0 ? WakeLogic.NOTING : WakeLogic.PROMPT, () -> h.post(this::beginCapture));
     }
 
     private void beginCapture() {
@@ -268,7 +277,7 @@ public class WakeWordService extends Service {
 
     private void maybeAsk() {
         if (phase != Phase.CAPTURE) return;
-        if (capture.toString().trim().isEmpty()) { startSpot(); return; }
+        if (capture.toString().trim().isEmpty()) { announce(WakeLogic.UNCLEAR, this::startSpot); return; }
         phase = Phase.CONFIRM;
         stopMic();
         startFg("onay bekleniyor");
@@ -307,7 +316,7 @@ public class WakeWordService extends Service {
         Store.addItem(this, body, acil, imp);
         Store.afterChange(this);
         MainActivity.notifyStateChanged();
-        announce(WakeLogic.SAVED, this::startSpot);
+        announce(acil ? "Acil görev kaydedildi komutanım" : WakeLogic.SAVED, this::startSpot);
     }
 
     private void announce(String msg, Runnable then) {
