@@ -57,7 +57,7 @@ final class GizliStore extends SQLiteOpenHelper {
     static synchronized boolean exists(Context c) { return new File(new File(c.getNoBackupFilesDir(), "gizli"), "dek.bin").exists(); }
 
     private GizliStore(Context c) {
-        super(c, new File(ensure(new File(c.getNoBackupFilesDir(), "gizli")), "gizli.db").getAbsolutePath(), null, 1);
+        super(c, new File(ensure(new File(c.getNoBackupFilesDir(), "gizli")), "gizli.db").getAbsolutePath(), null, 2);
         ctx = c; dir = new File(c.getNoBackupFilesDir(), "gizli"); filesDir = ensure(new File(dir, "files"));
         dek = loadDek();
     }
@@ -73,8 +73,18 @@ final class GizliStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE msg(id INTEGER PRIMARY KEY AUTOINCREMENT, mid TEXT, cid INTEGER, dir INTEGER, ts INTEGER, st INTEGER, ttl INTEGER DEFAULT 0," +
                 " exp INTEGER DEFAULT 0, kind TEXT, body BLOB, rack INTEGER DEFAULT 0, UNIQUE(cid, mid, dir))");
         db.execSQL("CREATE INDEX msg_cid ON msg(cid, id)");
+        createGroupTables(db);
     }
-    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) {}
+    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) { if (o < 2) createGroupTables(db); }
+    private static void createGroupTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS grp(id INTEGER PRIMARY KEY AUTOINCREMENT, gid TEXT UNIQUE NOT NULL, name BLOB, creator BLOB," +
+                " epoch INTEGER, gkey BLOB, role TEXT, state TEXT, unread INTEGER DEFAULT 0, last INTEGER DEFAULT 0, added INTEGER)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS gmember(id INTEGER PRIMARY KEY AUTOINCREMENT, gid TEXT NOT NULL, hpub TEXT, pub BLOB, role TEXT, state TEXT, UNIQUE(gid, hpub))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS gmsg(id INTEGER PRIMARY KEY AUTOINCREMENT, mid TEXT, gid TEXT, dir INTEGER, ts INTEGER, st INTEGER, ttl INTEGER DEFAULT 0," +
+                " exp INTEGER DEFAULT 0, kind TEXT, body BLOB, from_id TEXT, UNIQUE(gid, mid, dir))");
+        db.execSQL("CREATE INDEX IF NOT EXISTS gmsg_gid ON gmsg(gid, id)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS gack(gid TEXT, mid TEXT, hpub TEXT, st INTEGER DEFAULT 0, PRIMARY KEY (gid, mid, hpub))");
+    }
 
     // ---------- anahtarlar ----------
     private SecretKey kek(boolean create) throws Exception {
@@ -348,8 +358,217 @@ final class GizliStore extends SQLiteOpenHelper {
         try (InputStream i = in) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n; while ((n = i.read(b)) > 0) o.write(b, 0, n); return o.toByteArray(); }
     }
 
+
+    // ---------- gruplar (v1.5.3) ----------
+    static final class Group {
+        long id; String gid, name, creator, role, state; int epoch, unread; long added, last; byte[] key;
+        GizliGroup.State toState(List<GizliGroup.Member> mem) {
+            GizliGroup.State s = new GizliGroup.State();
+            s.gid = gid; s.name = name; s.creator = creator; s.role = role; s.state = state; s.epoch = epoch; s.key = key;
+            if (mem != null) for (GizliGroup.Member m : mem) s.members.put(m.id, m);
+            return s;
+        }
+    }
+    static final class GMsg {
+        long id, ts, exp; String mid, gid, kind, fromId; int dir, st, ttl; JSONObject body;
+    }
+
+    synchronized Group group(String gid) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id,gid,name,creator,epoch,gkey,role,state,unread,last,added FROM grp WHERE gid=?", new String[]{gid})) {
+            return c.moveToFirst() ? groupRow(c) : null;
+        }
+    }
+    private Group groupRow(Cursor c) {
+        Group g = new Group();
+        g.id = c.getLong(0); g.gid = c.getString(1); g.name = decS(c.getBlob(2)); g.creator = decS(c.getBlob(3));
+        g.epoch = c.getInt(4); g.key = dec(c.getBlob(5)); g.role = c.getString(6); g.state = c.getString(7);
+        g.unread = c.getInt(8); g.last = c.getLong(9); g.added = c.getLong(10);
+        return g;
+    }
+    synchronized List<Group> groups() {
+        List<Group> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id,gid,name,creator,epoch,gkey,role,state,unread,last,added FROM grp ORDER BY last DESC", null)) {
+            while (c.moveToNext()) out.add(groupRow(c));
+        }
+        return out;
+    }
+    synchronized List<GizliGroup.Member> members(String gid) {
+        List<GizliGroup.Member> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT pub,role,state FROM gmember WHERE gid=?", new String[]{gid})) {
+            while (c.moveToNext()) {
+                byte[] pub = dec(c.getBlob(0)); if (pub == null) continue;
+                out.add(new GizliGroup.Member(GizliCrypto.idOf(pub), c.getString(1), c.getString(2)));
+            }
+        }
+        return out;
+    }
+    synchronized GizliGroup.State groupState(String gid) {
+        Group g = group(gid); if (g == null) return null;
+        return g.toState(members(gid));
+    }
+    synchronized void putState(GizliGroup.State s) {
+        if (s == null || s.gid == null) return;
+        ContentValues cv = new ContentValues();
+        cv.put("gid", s.gid); cv.put("name", encS(s.name)); cv.put("creator", encS(s.creator));
+        cv.put("epoch", s.epoch); cv.put("gkey", enc(s.key)); cv.put("role", s.role); cv.put("state", s.state);
+        Group ex = group(s.gid);
+        SQLiteDatabase db = getWritableDatabase();
+        if (ex == null) { cv.put("added", System.currentTimeMillis()); cv.put("last", System.currentTimeMillis()); db.insert("grp", null, cv); }
+        else { db.update("grp", cv, "gid=?", new String[]{s.gid}); }
+        db.delete("gmember", "gid=?", new String[]{s.gid});
+        for (GizliGroup.Member m : s.members.values()) {
+            byte[] pub = GizliCrypto.parseId(m.id); if (pub == null) continue;
+            ContentValues mv = new ContentValues();
+            mv.put("gid", s.gid); mv.put("hpub", hidx(pub)); mv.put("pub", enc(pub)); mv.put("role", m.role); mv.put("state", m.state);
+            db.insert("gmember", null, mv);
+        }
+    }
+    synchronized void touchGroup(String gid, boolean incUnread) {
+        Group g = group(gid); if (g == null) return;
+        ContentValues cv = new ContentValues();
+        cv.put("last", System.currentTimeMillis());
+        if (incUnread) cv.put("unread", g.unread + 1);
+        getWritableDatabase().update("grp", cv, "gid=?", new String[]{gid});
+    }
+    synchronized void clearGroupUnread(String gid) {
+        ContentValues cv = new ContentValues(); cv.put("unread", 0);
+        getWritableDatabase().update("grp", cv, "gid=?", new String[]{gid});
+    }
+    synchronized void deleteGroup(String gid) {
+        for (GMsg m : gMessages(gid, 0, 100000)) deleteGFile(m);
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("gack", "gid=?", new String[]{gid});
+        db.delete("gmsg", "gid=?", new String[]{gid});
+        db.delete("gmember", "gid=?", new String[]{gid});
+        db.delete("grp", "gid=?", new String[]{gid});
+    }
+
+    synchronized long insertGMsg(String mid, String gid, int dirOut, long ts, int st, int ttl, String kind, String fromId, JSONObject body) {
+        ContentValues cv = new ContentValues();
+        cv.put("mid", mid); cv.put("gid", gid); cv.put("dir", dirOut); cv.put("ts", ts); cv.put("st", st);
+        cv.put("ttl", ttl); cv.put("kind", kind); cv.put("from_id", fromId); cv.put("body", encS(body.toString()));
+        long id = getWritableDatabase().insertWithOnConflict("gmsg", null, cv, SQLiteDatabase.CONFLICT_IGNORE);
+        if (id > 0) touchGroup(gid, dirOut == 0 && !"sys".equals(kind));
+        return id;
+    }
+    private GMsg grow(Cursor c) {
+        GMsg m = new GMsg();
+        m.id = c.getLong(0); m.mid = c.getString(1); m.gid = c.getString(2); m.dir = c.getInt(3); m.ts = c.getLong(4);
+        m.st = c.getInt(5); m.ttl = c.getInt(6); m.exp = c.getLong(7); m.kind = c.getString(8);
+        try { m.body = new JSONObject(decS(c.getBlob(9))); } catch (Exception e) { m.body = new JSONObject(); }
+        m.fromId = c.getString(10); return m;
+    }
+    private static final String GCOLS = "id,mid,gid,dir,ts,st,ttl,exp,kind,body,from_id";
+    synchronized List<GMsg> gMessages(String gid, long beforeId, int limit) {
+        List<GMsg> out = new ArrayList<>();
+        String q = "SELECT " + GCOLS + " FROM gmsg WHERE gid=?" + (beforeId > 0 ? " AND id<" + beforeId : "") + " ORDER BY id DESC LIMIT " + limit;
+        try (Cursor c = getReadableDatabase().rawQuery(q, new String[]{gid})) { while (c.moveToNext()) out.add(0, grow(c)); }
+        return out;
+    }
+    synchronized GMsg gMsg(String gid, String mid, int dir) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE gid=? AND mid=? AND dir=?", new String[]{gid, mid, String.valueOf(dir)})) {
+            return c.moveToFirst() ? grow(c) : null;
+        }
+    }
+    synchronized GMsg lastGMsg(String gid) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE gid=? AND kind!='sys' ORDER BY id DESC LIMIT 1", new String[]{gid})) {
+            return c.moveToFirst() ? grow(c) : null;
+        }
+    }
+    synchronized void gOutStatus(String gid, String mid, int st) {
+        getWritableDatabase().execSQL("UPDATE gmsg SET st=? WHERE gid=? AND mid=? AND dir=1 AND st<?", new Object[]{st, gid, mid, st});
+    }
+    /** Bir üyenin teslim/okundu durumunu yükseltir; giden ileti st'si tüm üyelerin minimumuna çekilir. */
+    synchronized void gAck(String gid, String mid, byte[] memberPub, int st) {
+        if (memberPub == null) return;
+        String h = hidx(memberPub);
+        SQLiteDatabase db = getWritableDatabase();
+        try (Cursor c = db.rawQuery("SELECT st FROM gack WHERE gid=? AND mid=? AND hpub=?", new String[]{gid, mid, h})) {
+            if (c.moveToFirst()) {
+                if (st > c.getInt(0)) db.execSQL("UPDATE gack SET st=? WHERE gid=? AND mid=? AND hpub=?", new Object[]{st, gid, mid, h});
+            } else {
+                db.execSQL("INSERT INTO gack(gid,mid,hpub,st) VALUES(?,?,?,?)", new Object[]{gid, mid, h, st});
+            }
+        }
+        refreshGOut(gid, mid);
+    }
+    synchronized void initAcks(String gid, String mid, List<byte[]> pubs) {
+        SQLiteDatabase db = getWritableDatabase();
+        for (byte[] pub : pubs) {
+            if (pub == null) continue;
+            db.execSQL("INSERT OR IGNORE INTO gack(gid,mid,hpub,st) VALUES(?,?,?,0)", new Object[]{gid, mid, hidx(pub)});
+        }
+    }
+    synchronized void refreshGOut(String gid, String mid) {
+        // st = min(üyelerin ack'i); üye yoksa 0. Hepsi 2 ise 2, hepsi 3 ise 3.
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*), MIN(st) FROM gack WHERE gid=? AND mid=?", new String[]{gid, mid})) {
+            if (!c.moveToFirst() || c.getInt(0) == 0) return;
+            int min = c.getInt(1);
+            gOutStatus(gid, mid, min);
+        }
+    }
+    synchronized JSONObject ackSummary(String gid, String mid) {
+        JSONObject o = new JSONObject();
+        try {
+            int n = 0, d = 0, r = 0;
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT st FROM gack WHERE gid=? AND mid=?", new String[]{gid, mid})) {
+                while (c.moveToNext()) { n++; int st = c.getInt(0); if (st >= 2) d++; if (st >= 3) r++; }
+            }
+            o.put("n", n).put("delivered", d).put("read", r);
+        } catch (Exception ignored) {}
+        return o;
+    }
+    /** Bu kişiye henüz iletilmemiş (st<2) giden grup iletileri — çevrimdışı kuyruk. */
+    synchronized List<GMsg> pendingGroupOut(byte[] memberPub) {
+        List<GMsg> out = new ArrayList<>();
+        if (memberPub == null) return out;
+        String h = hidx(memberPub);
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + GCOLS + " FROM gmsg WHERE dir=1 AND kind!='sys' AND mid IN (SELECT mid FROM gack WHERE hpub=? AND st<2) ORDER BY id",
+                new String[]{h})) {
+            while (c.moveToNext()) out.add(grow(c));
+        }
+        return out;
+    }
+    synchronized boolean hasPendingGroup(byte[] memberPub) {
+        if (memberPub == null) return false;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM gack WHERE hpub=? AND st<2 LIMIT 1", new String[]{hidx(memberPub)})) {
+            return c.moveToFirst();
+        }
+    }
+    synchronized List<String> pendingGroupReadAcks(String gid, byte[] toAdminOrSender) {
+        // okundu bilgisi: gelen iletiler, sohbet açıkken işaretlenir — rack yok; ayrı tablo kullanmıyoruz.
+        // Giden okundu ack'leri GizliNet tarafında üretilir.
+        return new ArrayList<>();
+    }
+    synchronized int markGroupRead(String gid) {
+        clearGroupUnread(gid);
+        int n;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT count(*) FROM gmsg WHERE gid=? AND dir=0 AND st<3 AND kind!='sys'", new String[]{gid})) {
+            c.moveToFirst(); n = c.getInt(0);
+        }
+        if (n > 0) getWritableDatabase().execSQL("UPDATE gmsg SET st=3 WHERE gid=? AND dir=0 AND st<3", new Object[]{gid});
+        return n;
+    }
+    synchronized List<GMsg> unreadIncoming(String gid) {
+        List<GMsg> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE gid=? AND dir=0 AND st<3 AND kind!='sys'", new String[]{gid})) {
+            while (c.moveToNext()) out.add(grow(c));
+        }
+        return out;
+    }
+    synchronized void deleteGMsg(long id) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE id=?", new String[]{String.valueOf(id)})) {
+            if (c.moveToFirst()) deleteGFile(grow(c));
+        }
+        getWritableDatabase().delete("gmsg", "id=?", new String[]{String.valueOf(id)});
+    }
+    private void deleteGFile(GMsg m) {
+        String f = m.body.optString("file", ""); if (!f.isEmpty()) secureDelete(new File(filesDir, f));
+    }
+
     // ---------- panik silme ----------
-    /** Kimlik, kişiler, mesajlar, dosyalar ve anahtar deposu kalıcı olarak silinir. */
+    /** Kimlik, kişiler, gruplar, mesajlar, dosyalar ve anahtar deposu kalıcı olarak silinir. */
     static synchronized void wipeAll(Context c) {
         Context a = c.getApplicationContext();
         if (inst != null) { try { inst.close(); } catch (Exception ignored) {} GizliCrypto.wipe(inst.dek); inst = null; }
