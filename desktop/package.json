@@ -2,7 +2,7 @@
   "name": "turan-asistan",
   "productName": "Turan Asistan",
   "desktopName": "turan-asistan.desktop",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "description": "Turan Asistan - Linux masaüstü sürümü (web arayüzü, Electron)",
   "homepage": "https://github.com/ahmetyildirim/turan-asistan",
   "author": {

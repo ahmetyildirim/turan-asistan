@@ -47,7 +47,42 @@ size_t utf8_complete(const std::string & s) {
 }
 } // namespace
 
+
+// ---- işlemci özelliği (v1.5.8): getauxval + SIGILL korumalı deneme ----
+#if defined(__aarch64__)
+#include <sys/auxv.h>
+#include <setjmp.h>
+#include <signal.h>
+static sigjmp_buf g_jb;
+static void on_ill(int) { siglongjmp(g_jb, 1); }
+static int try_insn(int which) {
+    struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_handler = on_ill; sigemptyset(&sa.sa_mask);
+    struct sigaction old; sigaction(SIGILL, &sa, &old);
+    int ok = 0;
+    if (sigsetjmp(g_jb, 1) == 0) {
+        if (which == 0) asm volatile(".arch_extension dotprod\n\tsdot v0.4s, v1.16b, v2.16b" ::: "v0");
+        else asm volatile(".arch_extension fp16\n\tfadd v0.8h, v1.8h, v2.8h" ::: "v0");
+        ok = 1;
+    }
+    sigaction(SIGILL, &old, nullptr);
+    return ok;
+}
+static int cpu_features() {
+    unsigned long hw = getauxval(AT_HWCAP);
+    bool dp = (hw & (1UL << 20)) != 0;   // HWCAP_ASIMDDP
+    bool fp = (hw & (1UL << 10)) != 0;   // HWCAP_ASIMDHP
+    if (dp && fp) return 1;
+    if (!dp) dp = try_insn(0) != 0;
+    if (!fp) fp = try_insn(1) != 0;
+    return dp && fp ? 1 : 0;
+}
+#else
+static int cpu_features() { return 1; }
+#endif
+
 extern "C" {
+
+JNIEXPORT jint JNICALL Java_com_ahmet_emirerituran_LlamaBridge_nativeCpuFeatures(JNIEnv *, jclass) { return cpu_features(); }
 
 JNIEXPORT jlong JNICALL Java_com_ahmet_emirerituran_LlamaBridge_nativeLoad(JNIEnv * env, jclass, jstring jpath, jint nCtx, jint nThreads) {
     if (!g_init) { llama_log_set(log_cb, nullptr); llama_backend_init(); g_init = true; }

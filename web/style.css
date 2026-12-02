@@ -196,3 +196,10 @@ html.dark .sr-presets .chip.on{background:#cfe0ae;color:#1c2418}
 .wake-banner.paused{background:#5a3a1a}
 .wake-banner.capture,.wake-banner.prompt,.wake-banner.confirm,.wake-banner.talk{background:#1d3a4a}
 html.dark .wake-banner{background:#3d4d30}
+
+.aibar{margin:6px 0 10px}
+.aibar .actions{display:flex;gap:8px}
+.aibar .actions button{flex:1}
+#aiStatus{margin:6px 2px 0;cursor:pointer}
+#aiStatus.on{color:var(--olive)}
+#modelTag{margin:-4px 2px 8px}

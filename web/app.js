@@ -959,8 +959,9 @@
   var voiceAuto = false, listening = false, contMode = false, missCount = 0, wantRelisten = false;
   function nativeVoice() { return !!(N && N.voiceStart); }
   function openVoice(listen) {
-    $('voiceInput').value = ''; $('voiceReply').classList.add('hidden');
+    $('voiceInput').value = ''; $('voiceReply').classList.add('hidden'); showModelTag(false);
     $('voiceModal').classList.remove('hidden');
+    if (!openVoice.keepMode) { askMode = ''; goalMode = false; $('askChips').classList.add('hidden'); $('voiceInput').placeholder = 'Komut söyleyin veya yazın…'; }
     contMode = !!state.settings.contListen; missCount = 0;
     setVoiceBadge();
     if (listen) startListen(); else setTimeout(function () { $('voiceInput').focus(); }, 50);
@@ -1026,8 +1027,32 @@
   };
   $('btnVoice').onclick = function () { openVoice(true); };
   $('voiceMic').onclick = function () { if (listening) stopListen(); else startListen(); };
-  $('voiceClose').onclick = function () { stopListen(); pendingQ = null; hidePlanCard(); $('voiceModal').classList.add('hidden'); if (N) try { N.stopSpeak(); } catch (e) {} };
-  $('voiceForm').onsubmit = function (e) { e.preventDefault(); runCommand($('voiceInput').value, false); };
+  $('voiceClose').onclick = function () { stopListen(); pendingQ = null; askMode = ''; goalMode = false; showModelTag(false); hidePlanCard(); $('voiceModal').classList.add('hidden'); if (N) try { N.stopSpeak(); } catch (e) {} };
+  $('voiceForm').onsubmit = function (e) {
+    e.preventDefault(); var v = $('voiceInput').value;
+    if (goalMode && v.trim()) { goalMode = false; $('voiceInput').placeholder = 'Komut söyleyin veya yazın…'; v = v.trim().replace(/[.?!]+$/, '') + ' hedefini adımlara böl'; }
+    runCommand(v, false);
+  };
+  /** v1.5.8: görünür giriş noktası — mode: 'chat' (Turan'a sor) | 'plan' (Plan yap) */
+  function openAsk(mode) {
+    openVoice.keepMode = true; try { openVoice(false); } finally { openVoice.keepMode = false; }
+    askMode = mode === 'chat' ? 'chat' : ''; goalMode = false;
+    $('askChips').classList.remove('hidden');
+    $('voiceInput').placeholder = mode === 'chat' ? 'Turan’a sorun… (ör. Bugün moralim bozuk)' : 'Plan isteyin… (ör. bugünkü planımı hazırla)';
+    var st = chatState();
+    if (mode === 'chat' && !st.on) reply('Komutanım, ' + st.text.replace(/^Sohbet modeli: /, 'sohbet modeli ').replace(/ — /, ': ') + ' Arz ederim.', true);
+    else if (mode === 'chat') reply('Emredin komutanım, sorunuzu yazın ya da 🎤 ile söyleyin. (' + st.text.replace(/^Sohbet modeli: /, '') + ')', true);
+    else reply('Emredin komutanım: aşağıdan bir plan seçin ya da yazın. ' + (st.on ? '(Sohbet modeli etkin: özet askerî üslupla yazılır.)' : '(Sohbet modeli kapalı: plan kural tabanlı hazırlanır.)'), true);
+    setTimeout(function () { $('voiceInput').focus(); }, 80);
+  }
+  if ($('btnAsk')) $('btnAsk').onclick = function () { openAsk('chat'); };
+  if ($('btnPlan')) $('btnPlan').onclick = function () { openAsk('plan'); };
+  if ($('aiStatus')) $('aiStatus').onclick = function () { show('settings'); };
+  if ($('askChips')) $('askChips').onclick = function (e) {
+    var b = e.target.closest('button[data-q]'); if (!b) return; var q = b.dataset.q;
+    if (q === '#goal') { goalMode = true; $('voiceInput').value = ''; $('voiceInput').placeholder = 'Hedefinizi yazın (ör. Yıllık bakım raporu), sonra Uygula'; $('voiceInput').focus(); return; }
+    $('voiceInput').value = q; runCommand(q, false);
+  };
   function reply(msg, silent) {
     $('voiceReply').textContent = msg; $('voiceReply').classList.remove('hidden');
     if (!silent) say(msg);
@@ -1180,6 +1205,41 @@
   function chatInfo() { if (!N || !N.chatStatus) return {}; try { return JSON.parse(N.chatStatus()); } catch (e) { return {}; } }
   /** Etkin ve çalışabilir model var mı? (yoksa kural tabanlı yola düşülür) */
   function chatReady() { var c = chatInfo(); return !!(c.supported && c.active); }
+  /** v1.5.8: tek yerden durum metni (Ayarlar + ana ekran): etkinse “Sohbet modeli: Gemma 3 1B — etkin”, değilse nedeni */
+  function chatState(c) {
+    c = c || chatInfo();
+    var models = c.models || [], dl = models.filter(function (m) { return m.downloading; })[0], inst = models.filter(function (m) { return m.installed; });
+    if (!N || !N.chatStatus) return { on: false, text: '' };
+    if (!c.libOk) return { on: false, text: 'Sohbet modeli: kapalı — bu telefonda sohbet motoru yok (yalnız 64 bit ARM desteklenir).' };
+    if (!c.cpuOk) return { on: false, text: 'Sohbet modeli: kapalı — işlemci ARMv8.2 dotprod desteklemiyor; Turan kural tabanlı sohbetle çalışır.' };
+    if (dl) return { on: false, text: 'Sohbet modeli: ' + dl.name.replace(/ \(.*\)/, '') + ' indiriliyor… (bitince kendiliğinden etkinleşir)' };
+    if (c.active) {
+      var t = 'Sohbet modeli: ' + (c.activeName || c.active) + ' — etkin';
+      if (c.busy) t += ' · şu an düşünüyor…'; else if (c.loaded) t += ' · bellekte hazır';
+      if (c.cpuHow === 'belirsiz') t += ' · işlemci türü doğrulanamadı, deneniyor';
+      if (c.lastErr) t += ' · son denemede yüklenemedi: ' + c.lastErr;
+      return { on: true, text: t };
+    }
+    if (inst.length) return { on: false, text: 'Sohbet modeli: kapalı — indirilen model var; Ayarlar’da “Kullan”a dokunun.' };
+    return { on: false, text: 'Sohbet modeli: kapalı — henüz model indirilmedi (Ayarlar → Sohbet ve planlama modeli). Plan komutları kural tabanlı çalışır.' };
+  }
+  var aiTimer = null;
+  function refreshAi() {
+    if (!$('aiStatus')) return;
+    var c = chatInfo(), st = chatState(c);
+    $('aiStatus').textContent = st.text; $('aiStatus').classList.toggle('on', st.on);
+    $('aiBar').classList.toggle('hidden', !N || !N.chatStatus);
+    clearTimeout(aiTimer);
+    if ((c.models || []).some(function (m) { return m.downloading; })) aiTimer = setTimeout(refreshAi, 2000);
+    return c;
+  }
+  var askMode = '', goalMode = false;
+  function chatOffReply() { var st = chatState(); return 'Komutanım, ' + st.text.replace(/^Sohbet modeli: /, 'sohbet modeli ').replace(/ — /, ': ') + ' Arz ederim.'; }
+  function showModelTag(on) {
+    var t = $('modelTag'); if (!t) return;
+    var c = chatInfo(); t.textContent = on ? '🤖 Bu cevabı çevrimdışı sohbet modeli yazdı (' + (c.activeName || 'model') + '); kurallar ve sıralama uygulamadan.' : '';
+    t.classList.toggle('hidden', !on);
+  }
   function chatRaw(system, user, maxTok, cb, temp) {
     var id = 'c' + (++chatSeq), done = false;
     var timer = setTimeout(function () { if (!done) { done = true; delete chatWait[id]; try { N.chatAbort(); } catch (e) {} cb({ ok: false, err: 'zaman aşımı' }); } }, 150000);
@@ -1199,7 +1259,7 @@
         if (!r.ok) { reply('Komutanım, sohbet modeli yanıt veremedi (' + (r.err || 'boş') + '); komut telefonda işlendi.', true); if (p && p.intent === 'unknown') addNote(p.slots.text, p.slots.acil, fromVoice); return; }
         t = 'Emredersiniz komutanım; bu konuda kesin bir şey söyleyemem. Arz ederim.';
       }
-      reply('🤖 ' + t, true); say(t);
+      reply('🤖 ' + t, true); showModelTag(true); say(t); refreshAi();
       if (fromVoice && contMode) wantRelisten = false;
     }, pr.temp);
   }
@@ -1270,7 +1330,7 @@
       var g = nar ? TP.grounded(nar, TP.planNames(plan)) : { ok: false };
       if (!nar || !g.ok) { if (nar) console.log('plan doğrulaması reddetti: ' + g.unknown.join(',')); planFinish(rule, TP.speak(plan), props, fromVoice); return; }
       var list = plan.mode === 'first' ? '▶ ' + plan.pick.text + (plan.pick.why ? ' — ' + plan.pick.why : '') : rule.split('\n').slice(1).join('\n');
-      planFinish('🤖 ' + nar + '\n\n' + list, nar, props, fromVoice);
+      showModelTag(true); planFinish('🤖 ' + nar + '\n\n' + list, nar, props, fromVoice);
     }, pr.temp);
   }
   function planAnswer(raw, fromVoice) {
@@ -1289,7 +1349,7 @@
   window.__turanPlanner = { run: runPlanner, apply: applyPlan }; // test için
 
   var HELP = 'Komutanım, şunları çevrimdışı yapabilirim: “şu görevi kaydet”, “yarın toner sayımı görevi ekle”, “toner sayımını tamamladık kapat”, “not al: …”, ' +
-    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”, “bugünkü planımı hazırla”, “haftalık plan yap”, “önce hangisini yapayım”, “… hedefini adımlara böl” (plan için sohbet modeli gerekir). Arz ederim.';
+    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”, “bugünkü planımı hazırla”, “haftalık plan yap”, “önce hangisini yapayım”, “… hedefini adımlara böl” (plan için sohbet modeli gerekir), “Turan’a sor: bugün moralim bozuk” (indirilen sohbet modeli; ana ekrandaki 🤖 Turan’a sor ve 📅 Plan yap düğmeleri de aynı işi yapar). Arz ederim.';
   function handlePending(raw, fromVoice) {
     var q = pendingQ; if (!q) return false;
     if (Date.now() - q.at > (q.type === 'plan_apply' ? 600000 : 90000)) { pendingQ = null; hidePlanCard(); return false; }
@@ -1337,6 +1397,10 @@
     }
     var pln = TP && TP.detect(r0);
     if (pln) { stopListen(); runPlanner(pln, fromVoice); return; }
+    // v1.5.8: “Turan'a sor: …” / “sohbet: …” (sesle de) ve “Turan'a sor” düğmesi: doğrudan sohbet modeline
+    var asq = r0.match(/^\s*(?:turan\s*,?\s*)?(?:turan['’ ]?a\s+sor|sohbet|sor)\s*[:,]?\s+(\S.*)$/i);
+    if (asq && TP && !forceCloud) { if (chatReady()) { stopListen(); askChat(asq[1], fromVoice, null); } else vreply(chatOffReply(), fromVoice); return; }
+    if (askMode === 'chat' && TP && !forceCloud) { if (chatReady()) { askChat(r0, fromVoice, null); } else vreply(chatOffReply(), fromVoice); return; }
     if (forceCloud) { askCloud(r0.replace(/^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i, ''), fromVoice, p, true); return; }
     // İletişim komutları (ara / mesaj / arşive sor) — çevrimdışı çözümleyici tanımadığında
     if (window.TuranComm && (p.intent === 'unknown' || p.intent === 'research') && !/hat[ıi]rlat/i.test(r0)) {
@@ -1991,10 +2055,9 @@
     });
     $('chatModels').innerHTML = h;
     $('chatOff').classList.toggle('hidden', !c.active);
-    $('chatStatus').textContent = !c.libOk ? 'Bu sürümde/telefonda sohbet motoru yok (yalnız 64 bit ARM desteklenir); Turan kural tabanlı sohbetle çalışır.'
-      : !c.cpuOk ? 'Bu telefonun işlemcisi sohbet motoru için eski (ARMv8.2 dotprod gerekir); Turan kural tabanlı sohbetle çalışır.'
-      : c.active ? '✔ Açık: ' + ((c.models || []).filter(function (m) { return m.id === c.active; })[0] || {}).name + (c.busy ? ' · şu an düşünüyor…' : '')
-      : 'Kapalı: Turan kural tabanlı küçük sohbet ve kural tabanlı planla çalışır.';
+    var cst = chatState(c); $('chatStatus').textContent = cst.text; $('chatStatus').style.fontWeight = cst.on ? '600' : ''; refreshAi();
+    if (fillChat.wasDl && !busyDl && c.active) toast('Model indirildi ve etkinleşti komutanım: ' + (c.activeName || c.active) + '. Ana ekrandaki “Turan’a sor” ile deneyin.');
+    fillChat.wasDl = busyDl;
     clearTimeout(chatTimer);
     if (busyDl) chatTimer = setTimeout(fillChat, 1000);
   }
@@ -2025,7 +2088,7 @@
   window.__turanRoute = function (v) { refresh(); render(); route('?view=' + v); };
   window.__turanReload = function () { refresh(); render(); if (N) { renderSZ(); fillLock(); } notifStatus(); checkDue(true); if (N) { if ($('view-arsiv').classList.contains('active')) renderArsiv(); } };
   load(); if (N) { cleanupOrphans(); save(); } render(); fillSched(); notifStatus(); renderGLinks(); fillAi(); applyTheme(); renderHist();
-  if (N) { fillComm(); fillLock(); renderSZ(); fillChat(); try { N.archiveKick(); } catch (e) {} }
+  if (N) { fillComm(); fillLock(); renderSZ(); fillChat(); refreshAi(); try { N.archiveKick(); } catch (e) {} }
   if (!route()) checkDue(true);
   setInterval(function () { checkDue(false); renderNext(); }, 20000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { checkDue(true); renderNext(); } });

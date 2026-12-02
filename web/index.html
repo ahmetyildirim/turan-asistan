@@ -33,6 +33,10 @@
       <button type="submit" class="primary">Not al</button>
     </form>
     <div id="pendingAtts" class="atts pending"></div>
+    <div id="aiBar" class="aibar native-only">
+      <div class="actions"><button type="button" id="btnAsk" class="primary">🤖 Turan'a sor</button><button type="button" id="btnPlan">📅 Plan yap</button></div>
+      <p id="aiStatus" class="muted small" role="button" tabindex="0"></p>
+    </div>
     <h2>Takipteki açık işler <span id="openCount" class="pill">0</span><span id="urgCount" class="pill red hidden"></span></h2>
     <div class="seg" id="viewSeg" role="tablist" aria-label="Görünüm"><button type="button" data-v="list" class="on" role="tab">☰ Liste</button><button type="button" data-v="matrix" role="tab">▦ Acil/Önemli matrisi</button></div>
     <div class="search"><input id="q" type="search" placeholder="🔍 Listede ara…" autocomplete="off" aria-label="Listede ara"></div>
@@ -488,7 +492,9 @@
       <input type="range" id="vrRange" min="50" max="200" step="5" value="100" aria-label="Konuşma hızı">
       <label class="row"><input type="checkbox" id="vrSession"> Yalnız bu oturum</label>
     </div>
+    <div id="askChips" class="filters hidden" aria-label="Plan ve sohbet kısayolları"><button type="button" data-q="bugünkü planımı hazırla">Bugünkü plan</button><button type="button" data-q="haftalık plan yap">Haftalık plan</button><button type="button" data-q="önce hangisini yapayım">Önce hangisi?</button><button type="button" data-q="#goal">Hedefi adımlara böl</button></div>
     <div id="voiceReply" class="banner hidden" style="white-space:pre-line"></div>
+    <div id="modelTag" class="muted small hidden"></div>
     <div id="planCard" class="banner hidden"><b>Önerilen değişiklikler (onayınız olmadan kaydedilmez)</b><div id="planProps" class="small" style="white-space:pre-line;margin:6px 0"></div><div class="actions"><button type="button" id="planNo">Vazgeç</button><button type="button" id="planYes" class="primary">Onayla ve uygula</button></div></div>
     <p class="muted small">Örnek: “Turan, şu görevi kaydet” · “Yarın toner sayımı görevi ekle” · “Toner sayımını tamamladık kapat” · “Not al: rapor hazırlanacak” · “Yarın 10'da Mehmet'i aramayı hatırlat” · “Bugün ne var” · “Koyu temaya geç” · “Yardım” · “Araştır: …” · “Ahmet'i ara” · “Mehmet'e evde olduğumu mesaj at” · “Arşive sor: …” · “Gizli hattı aç”</p>
     <div class="actions">

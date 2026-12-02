@@ -25,4 +25,12 @@ public class ChatLlmTest {
     @Test public void personaIsMilitary() {
         assertTrue(ChatLlm.PERSONA.contains("komutanım"));
     }
+    @Test public void dotprodLineParsing() {
+        // MediaTek Helio G100 / Cortex-A76+A55 tipik satırı
+        assertEquals(1, ChatLlm.dotprodLine("Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp"));
+        assertEquals(1, ChatLlm.dotprodLine("FEATURES : fp asimd ASIMDDP"));
+        assertEquals(0, ChatLlm.dotprodLine("Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32"));
+        assertEquals(-1, ChatLlm.dotprodLine("CPU part\t: 0xd0b"));
+        assertEquals(-1, ChatLlm.dotprodLine(null));
+    }
 }

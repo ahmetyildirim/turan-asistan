@@ -13,6 +13,9 @@ final class LlamaBridge {
         return loaded == 1;
     }
 
+    /** 1: ARMv8.2 dotprod+fp16 var, 0: yok, -1: karar verilemedi (arm64 dışı derlemede de 1 döner) */
+    static int cpuFeatures() { try { return nativeCpuFeatures(); } catch (Throwable e) { return -1; } }
+    static native int nativeCpuFeatures();
     static native long nativeLoad(String path, int nCtx, int nThreads);
     static native String nativeChat(long handle, String system, String user, int maxTokens, float temp);
     static native void nativeAbort(long handle);

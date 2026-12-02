@@ -65,6 +65,8 @@ final class ChatLlm {
     private static volatile boolean dlCancel;
     private static volatile String dlId = "", dlErr = "";
     private static volatile long dlDone, dlTotal;
+    private static volatile String lastErr = "";   // son yükleme/üretim hatası (Ayarlar durum satırında gösterilir)
+    private static volatile long lastOkAt;
     private static final java.util.concurrent.atomic.AtomicInteger PEND = new java.util.concurrent.atomic.AtomicInteger();
     private static final Runnable UNLOAD = () -> EX.execute(ChatLlm::unload);
 
@@ -73,19 +75,63 @@ final class ChatLlm {
     static File dir(Context c) { File d = new File(c.getNoBackupFilesDir(), "llm"); d.mkdirs(); return d; }
     static File file(Context c, Model m) { return new File(dir(c), m.file); }
     static boolean installed(Context c, Model m) { File f = file(c, m); return f.isFile() && f.length() == m.size; }
-    static String active(Context c) { String id = Store.prefs(c).getString(PREF_ACTIVE, ""); Model m = byId(id); return m != null && installed(c, m) ? id : ""; }
+    /**
+     * Etkin model. v1.5.8: tercih HİÇ yazılmamışsa (kullanıcı kapatmadıysa) indirilmiş ilk model — önerilen önce — kendiliğinden etkinleşir;
+     * “Kapat” tercihi boş dize olarak saklanır ve korunur.
+     */
+    static String active(Context c) {
+        android.content.SharedPreferences sp = Store.prefs(c);
+        if (!sp.contains(PREF_ACTIVE)) {
+            for (int pass = 0; pass < 2; pass++) for (Model m : MODELS) if ((pass == 0) == m.recommended && installed(c, m)) { sp.edit().putString(PREF_ACTIVE, m.id).apply(); return m.id; }
+            return "";
+        }
+        String id = sp.getString(PREF_ACTIVE, ""); Model m = byId(id);
+        return m != null && installed(c, m) ? id : "";
+    }
 
-    /** Telefon işlemcisi bu derlemeyi çalıştırabilir mi (arm64: dotprod/asimddp; emülatör x86_64: evet)? */
+    /** Son işlemci kararının nasıl verildiği (durum satırı/günlük için): auxv | cpuinfo | deneme | belirsiz | x86 */
+    static volatile String cpuHow = "";
+    private static volatile int cpuCache = -1; // -1 bilinmiyor, 0 hayır, 1 evet
+
+    /** /proc/cpuinfo içinde (herhangi bir satırda, büyük/küçük harfe bakmadan) dotprod belirteci var mı? 1 evet, 0 satırlar var ama yok, -1 okunamadı. */
+    /** Tek /proc/cpuinfo satırı: özellik satırı değilse -1; değilse dotprod var (1) / yok (0). Küçük-büyük harf ve “Features”/“flags” farkı gözetilmez. */
+    static int dotprodLine(String l) {
+        String x = l == null ? "" : l.toLowerCase(java.util.Locale.ROOT).trim();
+        if (!(x.startsWith("features") || x.startsWith("flags"))) return -1;
+        return x.contains("asimddp") || x.contains("dotprod") ? 1 : 0;
+    }
+    static int cpuinfoDotprod() {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/cpuinfo"))) {
+            String l; boolean any = false;
+            while ((l = r.readLine()) != null) { int d = dotprodLine(l); if (d >= 0) { any = true; if (d == 1) return 1; } }
+            return any ? 0 : -1;
+        } catch (Throwable e) { return -1; }
+    }
+    /**
+     * Telefon işlemcisi bu derlemeyi (ARMv8.2 dotprod + fp16) çalıştırabilir mi?
+     * v1.5.8: 1) getauxval(AT_HWCAP) (çekirdeğin söylediği, MediaTek dahil her yerde aynı); 2) gerekirse SIGILL-korumalı komut denemesi; 3) /proc/cpuinfo (tüm satırlar);
+     * 4) hiçbiri karar veremezse “bilinmiyor” → özelliği KAPATMA, modeli yüklemeyi dene (yükleme hatası kullanıcıya gösterilir).
+     */
     static boolean cpuOk() {
+        if (cpuCache >= 0) return cpuCache == 1;
+        boolean ok;
         try {
             String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "";
-            if (abi.startsWith("x86_64")) return true;
-            if (!abi.startsWith("arm64")) return false;
-            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/cpuinfo"))) {
-                String l; while ((l = r.readLine()) != null) if (l.startsWith("Features") && l.contains("asimddp")) return true;
+            if (abi.startsWith("x86_64")) { cpuHow = "x86"; ok = true; }
+            else if (!abi.startsWith("arm64")) { cpuHow = "abi:" + abi; ok = false; }
+            else {
+                int n = LlamaBridge.libOk() ? LlamaBridge.cpuFeatures() : -1;   // 1 evet, 0 hayır, -1 karar veremedi
+                int ci = cpuinfoDotprod();
+                if (n == 1) { cpuHow = "auxv/deneme"; ok = true; }
+                else if (ci == 1) { cpuHow = "cpuinfo"; ok = true; }
+                else if (n == 0 && ci == 0) { cpuHow = "yok"; ok = false; }
+                else if (n == 0) { cpuHow = "yok(cpuinfo okunamadı)"; ok = false; }
+                else { cpuHow = "belirsiz"; ok = true; }   // karar verilemedi: deneyelim
             }
-        } catch (Throwable ignored) {}
-        return false;
+        } catch (Throwable e) { cpuHow = "hata:" + e; ok = true; }
+        android.util.Log.i(TAG, "işlemci: dotprod=" + ok + " (" + cpuHow + ")");
+        cpuCache = ok ? 1 : 0;
+        return ok;
     }
     static boolean supported() { return LlamaBridge.libOk() && cpuOk(); }
     static long totalRamMb(Context c) {
@@ -102,6 +148,9 @@ final class ChatLlm {
         try {
             o.put("supported", supported()).put("libOk", LlamaBridge.libOk()).put("cpuOk", cpuOk());
             o.put("secure", SecureZone.on(c)).put("active", active(c)).put("busy", busy).put("loaded", loadedId);
+            o.put("cpuHow", cpuHow).put("lastErr", lastErr).put("lastOkAt", lastOkAt);
+            String act = active(c), actName = ""; Model am = byId(act); if (am != null) actName = am.name.replace(" (önerilen)", "").replace(" (yedek)", "");
+            o.put("activeName", actName);
             o.put("totalRamMb", totalRamMb(c));
             JSONArray a = new JSONArray();
             for (Model m : MODELS) {
@@ -128,7 +177,7 @@ final class ChatLlm {
     static void delete(Context c, String id) {
         Model m = byId(id); if (m == null) return;
         if (id.equals(dlId)) cancel();
-        if (id.equals(Store.prefs(c).getString(PREF_ACTIVE, ""))) Store.prefs(c).edit().putString(PREF_ACTIVE, "").apply();
+        if (id.equals(Store.prefs(c).getString(PREF_ACTIVE, ""))) Store.prefs(c).edit().remove(PREF_ACTIVE).apply();
         EX.execute(() -> { if (id.equals(loadedId)) unload(); file(c, m).delete(); new File(dir(c), m.file + ".part").delete(); });
     }
 
@@ -182,7 +231,9 @@ final class ChatLlm {
         if (!got.equalsIgnoreCase(m.sha256)) { part.delete(); dlErr = "sha256 tutmuyor; dosya silindi"; return; }
         if (!part.renameTo(out)) throw new java.io.IOException("dosya adlandırılamadı");
         dlErr = "";
-        if (Store.prefs(c).getString(PREF_ACTIVE, "").isEmpty()) Store.prefs(c).edit().putString(PREF_ACTIVE, m.id).apply();
+        // v1.5.8: kullanıcının kendi indirdiği model hemen etkin olur (ayrı “Kullan” dokunuşu gerekmez)
+        Store.prefs(c).edit().putString(PREF_ACTIVE, m.id).apply(); lastErr = "";
+        EX.execute(ChatLlm::unload);
     }
 
     static String sha256(File f) throws Exception {
@@ -209,7 +260,8 @@ final class ChatLlm {
                     if (handle != 0 && !id.equals(loadedId)) unload();
                     if (handle == 0) {
                         Model m = byId(id);
-                        if (availRamMb(c) < m.ramMb * 0.7) throw new IllegalStateException("bellek yetersiz (boş " + availRamMb(c) + " MB)");
+                        // Model dosyası bellek eşlemeli (mmap) yüklenir; gerçek bellek sıkışıklığında bile çoğu zaman açılır → yalnızca çok düşük boş bellekte vazgeç
+                        if (availRamMb(c) < m.ramMb * 0.45) throw new IllegalStateException("bellek yetersiz (boş " + availRamMb(c) + " MB; arka plandaki uygulamaları kapatın)");
                         int th = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
                         long t = System.currentTimeMillis();
                         handle = LlamaBridge.nativeLoad(file(c, m).getAbsolutePath(), 2048, th);
@@ -219,8 +271,9 @@ final class ChatLlm {
                     }
                     text = LlamaBridge.nativeChat(handle, system == null || system.isEmpty() ? PERSONA : system, user, Math.max(16, Math.min(maxTokens, 400)), Math.max(0.05f, Math.min(temp, 1.0f)));
                     stats = LlamaBridge.nativeStats(handle);
+                    lastErr = ""; lastOkAt = System.currentTimeMillis();
                 }
-            } catch (Throwable e) { err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); android.util.Log.w(TAG, "ask: " + e); }
+            } catch (Throwable e) { err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); lastErr = err; android.util.Log.w(TAG, "ask: " + e); }
             finally {
                 if (PEND.decrementAndGet() <= 0) busy = false; WakeWordService.onTtsState();
                 h().postDelayed(UNLOAD, 90000);   // 90 sn kullanılmazsa belleği geri ver
