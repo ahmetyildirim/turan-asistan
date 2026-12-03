@@ -7,7 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.5.7 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub) | [turan-asistan-1.5.7-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.7/turan-asistan-1.5.7-arm64.apk) |
+| v1.5.8 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub; TUR-13: model otomatik etkin, durum satırı, Turan'a sor / Plan yap) | [turan-asistan-1.5.8-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.8/turan-asistan-1.5.8-arm64.apk) |
+| v1.5.8 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.8.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.8/turan-asistan-1.5.8.apk) |
+| v1.5.8 Linux AppImage (x86_64, manifeste GİRMEZ) | `1iVmRHqbhV1q-tppHBGDFYFYh_UoOu3Hx` |
+| v1.5.7 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.7-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.7/turan-asistan-1.5.7-arm64.apk) |
 | v1.5.7 tam ARM APK (elle kurulum için; GitHub) | [turan-asistan-1.5.7.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.7/turan-asistan-1.5.7.apk) |
 | v1.5.7 Linux AppImage (x86_64, manifeste GİRMEZ) | `133GGYSgzEUqSMoX1YdBbNkpWcyddlaVl` |
 | v1.5.6 arm64 APK (önceki; GitHub) | [turan-asistan-1.5.6-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.5.6/turan-asistan-1.5.6-arm64.apk) |
