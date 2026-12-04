@@ -38,6 +38,7 @@ public class GizliService extends Service {
     }
 
     static void start(Context c) {
+        if (!Karartma.lineOpen(Karartma.get(c))) return;   // v1.5.9: SİYAH karartmada hat başlatılamaz (yalnız "Hat aç")
         GizliStore.prefs(c).edit().putBoolean("online", true).apply();
         Intent i = new Intent(c, GizliService.class).setAction(ACT_START);
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
@@ -57,6 +58,13 @@ public class GizliService extends Service {
             if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
             stopSelf(); return START_NOT_STICKY;
         }
+        if (!Karartma.lineOpen(Karartma.get(this)) && !ACT_STOP.equals(a)) {
+            // SİYAH: hizmet bir şekilde (ör. sistem yeniden başlatması) çağrıldıysa hattı kapalı tut
+            GizliNet.get(this).stop(); running = false;
+            try { if (Build.VERSION.SDK_INT >= 26) startForeground(NOTE_SVC, new NotificationCompat.Builder(this, CH_SVC).setSmallIcon(R.drawable.ic_stat).setContentTitle("Gizli Hat kapalı").build()); } catch (Exception ignored) {}
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE); else stopForeground(true);
+            stopSelf(); return START_NOT_STICKY;
+        }
         if (ACT_CALL_ON.equals(a)) callMode = true; else if (ACT_CALL_OFF.equals(a)) callMode = false;
         if (!GizliStore.prefs(this).getBoolean("online", false) || !GizliStore.exists(this)) { stopSelf(); return START_NOT_STICKY; }
         channels(this);
@@ -73,7 +81,7 @@ public class GizliService extends Service {
         PendingIntent off = PendingIntent.getService(this, 94, new Intent(this, GizliService.class).setAction(ACT_STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new NotificationCompat.Builder(this, CH_SVC).setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(callMode ? "Gizli Hat · görüşme sürüyor" : "Gizli Hat çevrimiçi")
-                .setContentText(t.published ? "Tor onion hizmeti yayında" : t.phase)
+                .setContentText((Karartma.get(this) == Karartma.NORMAL ? "" : "Karartma: " + Karartma.ad(Karartma.get(this)) + " · ") + (t.published ? "Tor onion hizmeti yayında" : t.phase))
                 .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pi).setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .addAction(0, "Çevrimdışı ol", off).build();
         try {

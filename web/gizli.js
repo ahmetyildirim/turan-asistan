@@ -41,7 +41,7 @@
     if (!S.st.pinSet) { startPin('set'); return; }
     if (S.st.locked) { startPin('unlock'); return; }
     if (S.view === 'vLock' || S.view === 'vSetup' || !S.view) show('vHome');
-    renderHome(); renderTor(S.st.tor, S.st.online);
+    renderKarartma(); renderHome(); renderTor(S.st.tor, S.st.online);
     if (S.view === 'vChat' && S.cur) { loadChat(true); }
     if (S.st.call && S.st.call.state !== 'idle') renderCall(S.st.call);
   }
@@ -82,9 +82,49 @@
   // ---------- kurulum ----------
   $('createBtn').onclick = function () { S.st = J(G.createIdentity(), {}); toast('Kimliğiniz bu telefonda oluşturuldu.'); startPin('set'); };
 
+  // ---------- v1.5.9 Karartma ----------
+  var KRT_AD = ['NORMAL', 'SARI', 'KIRMIZI', 'SİYAH'];
+  function krtLevel() { var k = S.st && S.st.karartma; return k && typeof k.level === 'number' ? k.level : 0; }
+  function renderKarartma() {
+    var lv = krtLevel(), b = $('krtBadge'), n = $('krtNow');
+    [b, n].forEach(function (e) { if (!e) return; e.className = 'krt k' + lv; e.lastChild.textContent = KRT_AD[lv]; });
+    b.title = 'Karartma seviyesi: ' + KRT_AD[lv];
+    document.body.classList.toggle('blackout', lv === 3);
+    if ($('setRead')) { $('setRead').disabled = lv >= 1; $('setRead').title = lv >= 1 ? 'Karartma ' + KRT_AD[lv] + ' seviyesinde okundu bilgisi gönderilmez' : ''; }
+    var radios = document.querySelectorAll('#krtList input'); 
+    for (var i = 0; i < radios.length; i++) { radios[i].checked = (+radios[i].value === lv); radios[i].parentNode.classList.toggle('on', +radios[i].value === lv); radios[i].disabled = (lv === 3 && +radios[i].value !== 3); }
+    $('krtBlackNote').classList.toggle('hidden', lv !== 3);
+  }
+  function setKrt(r) { r = J(r, {}); S.st = S.st || {}; S.st.karartma = r; if (r.level === 3) S.st.online = false; renderKarartma(); renderTor((S.st && S.st.tor) || {}, !!S.st.online); return r; }
+  function hatAc() {
+    var r = setKrt(G.hatAc());
+    if (r.ok) { S.st.online = true; renderTor({ phase: 'Tor başlatılıyor', progress: 1 }, true); toast('Hat açılıyor (' + KRT_AD[r.level] + ' seviye). Normal için Ayarlar → Karartma.', 4500); }
+    return r;
+  }
+  $('krtOpen').onclick = hatAc;
+  document.querySelectorAll('#krtList input').forEach(function (rd) {
+    rd.onchange = function () {
+      var lv = +this.value; if (lv === krtLevel()) return;
+      if (krtLevel() === 3) { renderKarartma(); toast('Hat SİYAH: önce “Hat aç”.', 3500); return; }
+      if (lv === 3 && !confirm('SİYAH karartma: hat tamamen kapanır. Tor/onion hizmeti durur; bu telefona kimse ulaşamaz, siz de mesaj gönderemezsiniz (giden mesajlar kuyrukta bekler). Hat yalnızca “Hat aç” düğmesiyle ya da sesle “hat aç” diyerek açılır. Devam edilsin mi?')) { renderKarartma(); return; }
+      if (S.st && S.st.call && S.st.call.state !== 'idle' && lv >= 2 && !confirm('Görüşme sürüyor. Devam edilirse görüşme kesilebilir. Devam edilsin mi?')) { renderKarartma(); return; }
+      var r = setKrt(G.setKarartma(lv));
+      if (!r.ok) toast('Seviye değiştirilemedi.', 3500);
+      else toast('Karartma: ' + KRT_AD[r.level] + (r.level === 3 ? '. Hat kapandı; “Hat aç” ile açılır.' : ''), 3500);
+    };
+  });
+
   // ---------- Tor durumu ----------
   function renderTor(t, online) {
     t = t || {}; var on = !!online;
+    if (krtLevel() === 3) {
+      $('torPhase').textContent = '⬛ Hat kapalı · SİYAH karartma';
+      $('torSub').textContent = 'Tor/onion hizmeti kapalı; yoklama ve gönderim yok. Giden mesajlar kuyrukta bekler. Hat yalnızca siz “Hat aç”a basınca ya da sesle “hat aç” deyince açılır.';
+      $('onlineBtn').textContent = 'Hat aç'; $('onlineBtn').className = 'primary';
+      $('torBar').classList.add('hidden'); $('battBadge').classList.add('hidden');
+      if (S.view === 'vChat') chatBanner();
+      return;
+    }
     var ph = on ? (t.phase || 'Tor başlatılıyor') : 'Çevrimdışı';
     $('torPhase').textContent = (on && t.published ? '🟢 ' : on ? '🟡 ' : '⚪ ') + ph;
     $('torSub').textContent = !on ? 'Tor kapalı. Mesaj alıp göndermek için çevrimiçi olun.' :
@@ -99,6 +139,7 @@
     if (S.view === 'vChat') chatBanner();
   }
   $('onlineBtn').onclick = function () {
+    if (krtLevel() === 3) { hatAc(); return; }
     var on = !(S.st && S.st.online);
     G.online(on); S.st.online = on; renderTor(on ? { phase: 'Tor başlatılıyor', progress: 1 } : {}, on);
     if (on) toast('Tor başlatılıyor. Gizli Hat çevrimiçiyken bildirim çubuğunda bir simge görünür.');
@@ -253,7 +294,8 @@
   }
   function chatBanner() {
     var c = S.contact, b = $('chatBanner'); if (!c) return; b.className = 'banner'; var h = '';
-    if (!(S.st && S.st.online)) h = '⚪ Gizli Hat çevrimdışı. Yazdıklarınız kuyrukta bekler. <button id="bOn" class="primary">Çevrimiçi ol</button>';
+    if (krtLevel() === 3) h = '⬛ Hat SİYAH karartmada: kapalı. Yazdıklarınız kuyrukta bekler ve hat açılınca gider. <button id="bOn" class="primary">Hat aç</button>';
+    else if (!(S.st && S.st.online)) h = '⚪ Gizli Hat çevrimdışı. Yazdıklarınız kuyrukta bekler. <button id="bOn" class="primary">Çevrimiçi ol</button>';
     else if (c.state === 'in') { b.className = 'banner req'; h = '🔔 Bu kişi sizinle bağlantı kurmak istiyor.<br><span class="mono small">' + esc(c.id) + '</span><br>Kabul etmeden önce kimliği güvendiğiniz bir kanaldan doğrulayın.<br><button id="bAcc" class="primary">Kabul et</button><button id="bRej">Reddet ve engelle</button>'; }
     else if (c.state === 'out') h = '⏳ Onay bekleniyor. Karşı taraf sizi kabul edince (veya o da sizi ekleyince) bağlantı kurulur. İkiniz de çevrimiçi olmalısınız.' + (c.error ? '<br>⚠️ ' + esc(c.error) : '');
     else if (!c.online && c.error) h = '⚠️ ' + esc(c.error) + '<br>Mesajlar telefonunuzda şifreli bekliyor; ikiniz de çevrimiçi olunca iletilecek.' + (c.retry ? ' Sonraki deneme: ' + Math.ceil(c.retry / 1000) + ' sn.' : '');
@@ -417,7 +459,7 @@
 
   // ---------- ayarlar ----------
   function renderSettings() {
-    var s = J(G.settings(), {});
+    var s = J(G.settings(), {}); S.st = S.st || {}; S.st.karartma = J(G.karartma(), S.st.karartma || {}); renderKarartma();
     $('setRotate').value = String(s.rotateMin); $('setLock').value = String(s.lockSec);
     $('setRead').checked = !!s.readReceipts; $('setBoot').checked = !!s.bootOnline; $('setWipeFail').checked = !!s.wipeOnFail; $('setBio').checked = !!s.bio;
     $('setBio').disabled = !(S.st && S.st.bio);
@@ -471,6 +513,7 @@
   window.__gz = function (type, d) {
     d = d || {};
     switch (type) {
+      case 'karartma': if (S.st) { S.st.karartma = { level: d.level, name: d.name, needsHatAc: d.level === 3 }; if (d.level === 3) S.st.online = false; renderKarartma(); renderTor(S.st.tor, S.st.online); } break;
       case 'tor': if (S.st) { renderTor(d, S.st.online); } break;
       case 'contacts': if (S.view === 'vHome') renderHome(); else if (S.view === 'vChat') loadHeader(); break;
       case 'groups': if (S.view === 'vHome') renderHome(); else if (S.view === 'vChat' && S.gid) loadHeader(); break;

@@ -147,6 +147,7 @@ public class GizliActivity extends Activity {
                 if (id && allowed()) { byte[] p = st().myPub(); o.put("id", GizliCrypto.idOf(p)); o.put("short", GizliCrypto.shortId(p)); o.put("fp", GizliCrypto.fingerprint(p)); }
                 o.put("opus", GizliCall.hasOpus());
                 o.put("settings", settingsJ());
+                o.put("karartma", Karartma.json(GizliActivity.this, true));
                 o.put("call", net().call.status());
             } catch (Exception e) { try { o.put("error", e.getMessage()); } catch (Exception ignored) {} }
             return o.toString();
@@ -168,6 +169,7 @@ public class GizliActivity extends Activity {
         @JavascriptInterface public void lockNow() { unlocked = false; }
         @JavascriptInterface public void online(boolean on) {
             if (!allowed()) return;
+            if (on && !Karartma.lineOpen(Karartma.get(GizliActivity.this))) return;   // SİYAH: yalnız "Hat aç"
             if (on) {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                     ui.post(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF));
@@ -382,6 +384,21 @@ public class GizliActivity extends Activity {
             });
         }
         @JavascriptInterface public String settings() { return settingsJ().toString(); }
+        // ----- v1.5.9 Karartma -----
+        @JavascriptInterface public String karartma() { return Karartma.json(GizliActivity.this, true).toString(); }
+        /** Seviye seç (0 normal, 1 sarı, 2 kırmızı, 3 siyah). SİYAH'tan çıkış yalnızca hatAc(). */
+        @JavascriptInterface public String setKarartma(int lv) {
+            if (!allowed()) return Karartma.json(GizliActivity.this, false).toString();
+            boolean ok = Karartma.set(GizliActivity.this, lv, false);
+            return Karartma.json(GizliActivity.this, ok).toString();
+        }
+        @JavascriptInterface public String hatAc() {
+            if (!allowed()) return Karartma.json(GizliActivity.this, false).toString();
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                ui.post(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF));
+            boolean ok = Karartma.set(GizliActivity.this, Karartma.HAT_AC_SEVIYESI, true);
+            return Karartma.json(GizliActivity.this, ok).toString();
+        }
         @JavascriptInterface public void setSetting(String k, String v) {
             if (!allowed()) return;
             android.content.SharedPreferences.Editor e = GizliStore.prefs(GizliActivity.this).edit();

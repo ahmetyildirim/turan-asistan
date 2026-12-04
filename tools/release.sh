@@ -56,7 +56,9 @@ import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1]); dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
 need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/onnx/OfflineTtsVitsModelConfig;", b"Lorg/vosk/Model;", b"Lcom/sun/jna/Native;",
         # v1.5.7: llama.cpp JNI köprüsü (yerel kod Java_com_ahmet_emirerituran_LlamaBridge_native* adlarını bekler)
-        b"Lcom/ahmet/emirerituran/LlamaBridge;", b"nativeLoad", b"nativeChat", b"nativeCpuFeatures", b"nativeAbort", b"nativeFree", b"nativeStats"]
+        b"Lcom/ahmet/emirerituran/LlamaBridge;", b"nativeLoad", b"nativeChat", b"nativeCpuFeatures", b"nativeAbort", b"nativeFree", b"nativeStats",
+        # v1.5.9: Karartma (Gizli Hat) sınıfı ve köprü adları (arayüz ad ile çağırır)
+        b"Lcom/ahmet/emirerituran/Karartma;", b"gizliKarartma", b"setKarartma", b"hatAc"]
 miss = [n.decode() for n in need if n not in dex]
 if "lib/arm64-v8a/libturan_llm.so" not in z.namelist(): miss.append("lib/arm64-v8a/libturan_llm.so")
 else:

@@ -1175,6 +1175,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openGizli() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GizliActivity.class)));
         }
+        /** v1.5.9 sesle Karartma: arg "" = durum, "0".."3" = seviye, "ac" = Hat aç. Mesaj içeriğine erişmez. */
+        @JavascriptInterface public String gizliKarartma(String arg) {
+            try {
+                boolean ok = true; String a = arg == null ? "" : arg.trim();
+                if ("ac".equals(a)) ok = Karartma.set(MainActivity.this, Karartma.HAT_AC_SEVIYESI, true);
+                else if (!a.isEmpty()) { int lv = Karartma.parse(a); ok = lv >= 0 && Karartma.set(MainActivity.this, lv, false); }
+                return Karartma.json(MainActivity.this, ok).put("exists", GizliStore.exists(MainActivity.this)).toString();
+            } catch (Exception e) { return "{}"; }
+        }
         @JavascriptInterface public String gizliInfo() {
             try {
                 boolean ex = GizliStore.exists(MainActivity.this);

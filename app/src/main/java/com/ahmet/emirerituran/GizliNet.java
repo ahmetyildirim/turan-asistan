@@ -87,6 +87,7 @@ final class GizliNet {
 
     // ---------- yaşam döngüsü ----------
     synchronized void start() {
+        if (!Karartma.lineOpen(lvl())) return;   // SİYAH: hat yalnız "Hat aç" ile açılır
         running = true;
         tor().start();
         registerNet();
@@ -102,6 +103,16 @@ final class GizliNet {
         emit("tor", tor().status());
     }
     boolean running() { return running; }
+
+    // ---------- v1.5.9 Karartma ----------
+    int lvl() { return Karartma.get(ctx); }
+    /** Seviye değişti: arayüze bildir; yayın kapatılan seviyelerde fazla oturumları hemen bırak. */
+    void onKarartma(int lv) {
+        emit("karartma", j("level", lv, "name", Karartma.ad(lv)));
+        if (!running) return;
+        if (lv >= Karartma.SARI) synchronized (lastPre) { lastPre.clear(); }
+        wake();
+    }
 
     // ---------- v1.5.1: geri çekilme sıfırlama (yayın / ağ değişimi / ön plan) + onion tanımı ön yükleme ----------
     private void registerNet() {
@@ -154,7 +165,8 @@ final class GizliNet {
         } catch (Exception e) { return false; }
     }
     /** Pil durumuna göre boşta oturum ömrü (eski sabit 180 sn yerine). Yoklama ile 100 sn ölü kuralı aşılmaz. */
-    private long idleLimitMs() {
+    private long idleLimitMs() { return Karartma.idleLimitMs(lvl(), idleBaseMs()); }
+    private long idleBaseMs() {
         try {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
@@ -166,7 +178,7 @@ final class GizliNet {
     }
     private final Map<Long, Long> lastPre = new HashMap<>();
     private boolean shouldPrebuild(GizliStore.Contact k, long now) {
-        if (!k.ok() || powerSave()) return false;
+        if (!k.ok() || powerSave() || !Karartma.presence(lvl())) return false;
         synchronized (lastPre) { Long lp = lastPre.get(k.id); if (lp != null && now - lp < 180000) return false; }
         List<GizliStore.Contact> l = new ArrayList<>();
         for (GizliStore.Contact c : st().contacts()) if (c.ok()) l.add(c);
@@ -181,7 +193,7 @@ final class GizliNet {
      * SOCKS unix soketi kullanılmaz; giden bağlantı TCP SocksPort üzerindendir.
      */
     void prebuild(final String why) {
-        final GizliTor t = tor(); if (!running || !t.ready || powerSave()) return;
+        final GizliTor t = tor(); if (!running || !t.ready || powerSave() || !Karartma.presence(lvl())) return;
         new Thread(() -> {
             try {
                 List<GizliStore.Contact> l = new ArrayList<>();
@@ -200,7 +212,7 @@ final class GizliNet {
     }
     void prefetch(final String why) {
 
-        final GizliTor t = tor(); if (!running || !t.ready) return;
+        final GizliTor t = tor(); if (!running || !t.ready || !Karartma.polling(lvl())) return;
         new Thread(() -> {
             try {
                 List<GizliStore.Contact> l = new ArrayList<>(st().contacts());
@@ -488,7 +500,7 @@ final class GizliNet {
         GizliStore.Contact k = s.k;
         try {
             if (openChats.contains(k.id) && visibleChat == k.id) st().markRead(k.id, readReceipts());
-            flush(s);
+            if (Karartma.maySend(lvl())) flush(s);
         } catch (Exception e) { s.close(); }
     }
 
@@ -501,7 +513,7 @@ final class GizliNet {
             if (k.pendAccept) { s.sendJ(T_ACCEPT, new JSONObject()); k.pendAccept = false; st().updContact(k); }
             if (k.pendTtl) { s.sendJ(T_TTL, j("ttl", k.ttl)); k.pendTtl = false; st().updContact(k); }
         }
-        List<String> racks = st().pendingReadAcks(cid);
+        List<String> racks = readReceipts() ? st().pendingReadAcks(cid) : new ArrayList<String>();
         if (!racks.isEmpty()) { s.sendJ(T_ACK, j("mids", new JSONArray(racks), "st", 3)); st().clearReadAcks(cid, racks); }
         for (GizliStore.Msg m : st().pendingOut(cid)) {
             if ("t".equals(m.kind)) {
@@ -635,7 +647,7 @@ final class GizliNet {
     }
     void sysMsg(GizliStore.Contact k, String text) { st().insertMsg("sys" + GizliCrypto.hex(GizliCrypto.rand(6)), k.id, 0, System.currentTimeMillis(), 3, 0, "sys", j("text", text)); emit("msgs", j("cid", k.id)); }
 
-    boolean readReceipts() { return GizliStore.prefs(ctx).getBoolean("readReceipts", true); }
+    boolean readReceipts() { return Karartma.readReceipts(lvl(), GizliStore.prefs(ctx).getBoolean("readReceipts", true)); }
 
     // ---------- kullanıcı işlemleri ----------
     long sendText(long cid, String text) {
@@ -654,6 +666,7 @@ final class GizliNet {
     }
     /** Hemen göndermeyi dene; oturum yoksa bağlantıyı başlat. */
     void kick(final long cid) {
+        if (!Karartma.maySend(lvl())) { emit("msgs", j("cid", cid)); return; }   // SİYAH: mesaj kuyrukta bekler
         final Session s = session(cid);
         if (s != null) { new Thread(() -> { try { flush(s); } catch (Exception e) { s.close(); } }, "gz-flush").start(); }
         else { synchronized (backoff) { nextTry.put(cid, 0L); } wake(); }
@@ -690,7 +703,7 @@ final class GizliNet {
     }
     /** Sohbet açılınca: oturum yoksa tanımı hemen indir (bağlantı denemesiyle paralel; tanım önbellekteyse Tor tekrar indirmez). */
     private void prefetchOne(long cid) {
-        if (online(cid) || !tor().ready) return;
+        if (online(cid) || !tor().ready || !Karartma.polling(lvl())) return;
         GizliStore.Contact k = st().contact(cid); if (k == null || "in".equals(k.state) || "blocked".equals(k.state)) return;
         new Thread(() -> tor().hsFetch(k.onion()), "gz-prefetch1").start();
     }
@@ -809,12 +822,14 @@ final class GizliNet {
                 if (now - lastExpire > 5000) { lastExpire = now; if (st().expire() > 0) { emit("msgs", j("cid", -1)); emit("contacts", null); } }
                 GizliTor t = tor();
                 if (t.ready && t.onionId != null) {
+                    final int krt = lvl();
                     int rm = rotateMin();
                     if (rm > 0 && now - lastRotate > rm * 60000L && call.activeCid() < 0) autoRotate();
                     for (GizliStore.Contact k : st().contacts()) {
                         if ("blocked".equals(k.state)) continue;
-                        boolean want = openChats.contains(k.id) || k.pendAccept || k.pendTtl || call.wants(k.id)
+                        boolean outgoing = k.pendAccept || k.pendTtl || call.wants(k.id)
                                 || (!"in".equals(k.state) && (st().hasPending(k.id) || (k.pub != null && st().hasPendingGroup(k.pub))));
+                        boolean want = Karartma.mayDial(krt, outgoing, openChats.contains(k.id));
                         boolean active = openChats.contains(k.id) || call.activeCid() == k.id;
                         boolean inCall = call.activeCid() == k.id;
                         for (Session x : sessions(k.id)) {
@@ -841,7 +856,7 @@ final class GizliNet {
                             }
                             continue;
                         }
-                        boolean pre = !want && k.ok() && !powerSave() && shouldPrebuild(k, now);
+                        boolean pre = !want && k.ok() && !powerSave() && Karartma.presence(krt) && shouldPrebuild(k, now);
                         if ((!want && !pre) || connecting.contains(k.id)) continue;
                         Long nt; synchronized (backoff) { nt = nextTry.get(k.id); }
                         if (nt != null && now < nt) continue;

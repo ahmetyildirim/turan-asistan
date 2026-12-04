@@ -43,6 +43,7 @@
     <div class="top">
       <button class="ib" data-act="close" aria-label="Kapat">✕</button>
       <b>🛡️ Gizli Hat</b>
+      <span id="krtBadge" class="krt k0" data-act="settings" role="button" aria-label="Karartma seviyesi" title="Karartma seviyesi"><i></i><em>NORMAL</em></span>
       <span><button class="ib" data-act="help" aria-label="Yardım">?</button><button class="ib" data-act="settings" aria-label="Ayarlar">⚙︎</button></span>
     </div>
     <div class="scroll pad12">
@@ -95,6 +96,18 @@
   <section id="vSettings" class="view hidden">
     <div class="top"><button class="ib" data-act="home" aria-label="Geri">←</button><b>Gizli Hat ayarları</b><span></span></div>
     <div class="scroll pad12">
+      <div class="card" id="krtCard">
+        <div class="row between"><div class="b">🌑 Karartma seviyeleri</div><span id="krtNow" class="krt k0"><i></i><em>NORMAL</em></span></div>
+        <p class="muted small">Yayın denetimi (EMCON): seviye yükseldikçe telefonunuz Tor üzerinde daha az iz bırakır, pil de korunur. Seviye yeniden başlatmada kalır; arka plan hizmeti de buna uyar. Bulut yoktur.</p>
+        <div id="krtList">
+          <label class="krtOpt"><input type="radio" name="krt" value="0"><span><b>NORMAL</b><br><span class="muted small">Bugünkü gibi: okundu bilgisi (ayara göre), çevrimiçi görünme, 3–5 dakikada bir yoklama.</span></span></label>
+          <label class="krtOpt"><input type="radio" name="krt" value="1"><span><b>SARI</b><br><span class="muted small">Okundu bilgisi ve çevrimiçi/varlık yayını kapalı. Kişilere ön bağlantı kurulmaz; boşta oturum en çok 2 dakika açık kalır.</span></span></label>
+          <label class="krtOpt"><input type="radio" name="krt" value="2"><span><b>KIRMIZI</b><br><span class="muted small">SARI + periyodik yoklama durur. Yalnızca gönderilecek mesaj varken karşıya bağlanılır, iş bitince kapatılır. Gelen mesajlar için onion hizmeti dinlemede kalır.</span></span></label>
+          <label class="krtOpt"><input type="radio" name="krt" value="3"><span><b>SİYAH</b><br><span class="muted small">Hat tamamen kapanır: Tor/onion hizmeti yok, yoklama yok, gönderim yok; giden mesajlar kuyrukta bekler.</span></span></label>
+        </div>
+        <div id="krtBlackNote" class="krtNote hidden">⬛ <b>Hat SİYAH karartmada: kapalı.</b> Bu telefona ulaşılamaz ve siz de gönderemezsiniz. Hat yalnızca siz <b>Hat aç</b>'a basınca ya da sesle <b>“hat aç”</b> deyince açılır (KIRMIZI seviyede açılır). Başka bir seviye seçerek açılmaz.<button id="krtOpen" class="primary wide">Hat aç</button></div>
+        <p class="muted small">Sesle (Turan ana ekranı): “karartma sarı”, “karartma kırmızı”, “karartma siyah”, “karartma normal”, “karartma durumu”, “hat aç”.</p>
+      </div>
       <div class="card">
         <label class="row between"><span>Tor devresini otomatik değiştir</span>
           <select id="setRotate"><option value="0">Kapalı</option><option value="5">5 dakikada bir</option><option value="10">10 dakikada bir</option><option value="15">15 dakikada bir</option><option value="30">30 dakikada bir</option><option value="60">Saatte bir</option></select></label>
@@ -108,7 +121,7 @@
         <button data-act="changePin">PIN'i değiştir</button>
       </div>
       <div class="card">
-        <label class="row between"><span>Okundu bilgisi gönder</span><input type="checkbox" id="setRead"></label>
+        <label class="row between"><span>Okundu bilgisi gönder <span class="muted small">(SARI ve üstünde kapalı)</span></span><input type="checkbox" id="setRead"></label>
         <label class="row between"><span>Telefon açılınca çevrimiçi ol</span><input type="checkbox" id="setBoot"></label>
         <div class="row between"><span>Pil optimizasyonu <span id="battState" class="muted small"></span></span><button data-act="battery">Muaf tut</button></div>
         <p class="muted small">Android pil tasarrufu, ekran kapalıyken Tor bağlantısını kesebilir. Sürekli ulaşılabilir olmak için muaf tutun (pil tüketimi artar).</p>
@@ -126,6 +139,8 @@
   <section id="vHelp" class="view hidden">
     <div class="top"><button class="ib" data-act="helpBack" aria-label="Geri">←</button><b>Gizli Hat · Yardım ve sınırlar</b><span></span></div>
     <div class="scroll pad12 help">
+      <h3>Karartma seviyeleri</h3>
+      <p>Başlıktaki işaret hattın yayın durumunu gösterir (Ayarlar → Karartma seviyeleri). <b>NORMAL</b>: bugünkü gibi. <b>SARI</b>: okundu bilgisi ve çevrimiçi yayını kapalı. <b>KIRMIZI</b>: SARI + periyodik yoklama durur; yalnızca gönderecek mesaj varken bağlanılır. <b>SİYAH</b>: hat tamamen kapalı; <b>yalnızca siz “Hat aç”a basınca ya da sesle “hat aç” deyince</b> ulaşılabilir olur, o zamana dek kimse size ulaşamaz ve giden mesajlar kuyrukta bekler.</p>
       <h3>Nasıl bağlanırım?</h3>
       <ol>
         <li>Her iki kişi de Gizli Hat'ta kimliğini oluşturur ve <b>Çevrimiçi ol</b>'a basar (Tor'a bağlanmak ilk seferde 10–60 sn sürer).</li>

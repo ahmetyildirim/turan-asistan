@@ -1349,19 +1349,19 @@
   window.__turanPlanner = { run: runPlanner, apply: applyPlan }; // test için
 
   var HELP = 'Komutanım, şunları çevrimdışı yapabilirim: “şu görevi kaydet”, “yarın toner sayımı görevi ekle”, “toner sayımını tamamladık kapat”, “not al: …”, ' +
-    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”, “bugünkü planımı hazırla”, “haftalık plan yap”, “önce hangisini yapayım”, “… hedefini adımlara böl” (plan için sohbet modeli gerekir), “Turan’a sor: bugün moralim bozuk” (indirilen sohbet modeli; ana ekrandaki 🤖 Turan’a sor ve 📅 Plan yap düğmeleri de aynı işi yapar). Arz ederim.';
+    '“yarın 10’da raporu hatırlat”, “bugün ne var”, “acil işleri oku”, “karartma kırmızı” (sarı/siyah/normal), “hat aç”, “sesli okumayı aç”, “daha yavaş konuş”, “daha hızlı konuş”, “koyu temaya geç”, “hafta içi arz saatini 08:30 yap”, “her pazartesi nöbet çizelgesi görevi ekle”, “haftalık tekmil raporu çıkar”, “matrisi göster”, “önemli olarak bütçe planı görevini ekle”, “hassas bölge modunu aç”, “gizli hattı aç”, “bugünkü planımı hazırla”, “haftalık plan yap”, “önce hangisini yapayım”, “… hedefini adımlara böl” (plan için sohbet modeli gerekir), “Turan’a sor: bugün moralim bozuk” (indirilen sohbet modeli; ana ekrandaki 🤖 Turan’a sor ve 📅 Plan yap düğmeleri de aynı işi yapar). Arz ederim.';
   function handlePending(raw, fromVoice) {
     var q = pendingQ; if (!q) return false;
     if (Date.now() - q.at > (q.type === 'plan_apply' ? 600000 : 90000)) { pendingQ = null; hidePlanCard(); return false; }
     if (q.type === 'plan_apply' || q.type === 'plan_goal') {
       var npp = TI.parse(raw, {});
-      var NEWP = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
+      var NEWP = { gizli_open: 1, karartma: 1, hat_ac: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
       if (NEWP[npp.intent] || TP.detect(raw)) { pendingQ = null; hidePlanCard(); return false; }
       return planAnswer(raw, fromVoice);
     }
     // Bekleyen soruya cevap yerine açık bir yeni komut geldiyse soruyu bırak, komutu işle
     var np = TI.parse(raw, {});
-    var NEWCMD = { gizli_open: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
+    var NEWCMD = { gizli_open: 1, karartma: 1, hat_ac: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
     if (NEWCMD[np.intent] || (q.type !== 'ask_task' && (np.intent === 'task_add' || np.intent === 'note'))) { pendingQ = null; return false; }
     if (q.type === 'ask_task') {
       pendingQ = null;
@@ -1389,6 +1389,23 @@
     if (pendingQ && handlePending(r0, fromVoice)) return;
     var forceCloud = /^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i.test(r0);
     var p = TI.parse(r0, {});
+    // v1.5.9 Karartma / Hat aç: yalnızca yerel (Gizli Hat içeriğine dokunmaz)
+    if (p.intent === 'karartma' || p.intent === 'hat_ac') {
+      if (!(N && N.gizliKarartma)) { reply('Komutanım, Karartma yalnızca Android uygulamasında. Arz ederim.'); return; }
+      var KN = ['NORMAL', 'SARI', 'KIRMIZI', 'SİYAH'], q0 = {}, r1 = {};
+      try { q0 = JSON.parse(N.gizliKarartma('')); } catch (e) {}
+      if (p.intent === 'hat_ac') {
+        if (!q0.exists) { reply('Komutanım, Gizli Hat henüz kurulu değil. Önce Gizli Hat’ta kimlik oluşturun. Arz ederim.'); return; }
+        try { r1 = JSON.parse(N.gizliKarartma('ac')); } catch (e) {}
+        reply(TI.SAY.hatAc(q0.level === 3, KN[r1.level == null ? 2 : r1.level]));
+      } else if (p.slots.level < 0) {
+        reply('Komutanım, karartma seviyesi ' + KN[q0.level || 0] + '. Arz ederim.');
+      } else {
+        try { r1 = JSON.parse(N.gizliKarartma(String(p.slots.level))); } catch (e) {}
+        reply(TI.SAY.karartma(r1.level == null ? p.slots.level : r1.level, r1.ok));
+      }
+      return;
+    }
     // Gizli Hat: yalnızca yerel, bulut/çözümleme yok
     if (p.intent === 'gizli_open') {
       if (N && N.openGizli) { reply(TI.SAY.gizli); stopListen(); closeVoice(); N.openGizli(); }

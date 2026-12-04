@@ -77,3 +77,17 @@ ul.plain{padding-left:0;list-style:none}ul.plain li{margin:10px 0}
 .banner .mono{word-break:break-all;overflow-wrap:anywhere}
 .battBadge{display:block;width:100%;margin-top:8px;font-size:12.5px;text-align:left;border:1px solid #d9a441;color:#f0c36a;background:rgba(217,164,65,.08)}
 .battBadge.hidden{display:none}
+
+/* v1.5.9 Karartma */
+.krt{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:6px;padding:3px 7px;font-size:11px;letter-spacing:.08em;font-weight:700;text-transform:uppercase;background:#0b100c;cursor:pointer}
+.krt i{width:9px;height:9px;border-radius:50%;background:var(--acc);display:inline-block}
+.krt em{font-style:normal}
+.krt.k0{color:var(--acc);border-color:#2f5a38}.krt.k0 i{background:var(--acc)}
+.krt.k1{color:#f2c94c;border-color:#6b5a1e}.krt.k1 i{background:#f2c94c}
+.krt.k2{color:var(--red);border-color:#6b2a26}.krt.k2 i{background:var(--red);box-shadow:0 0 6px var(--red)}
+.krt.k3{color:#cfd6d0;border-color:#cfd6d0;background:#000}.krt.k3 i{background:#000;border:2px solid #cfd6d0;width:9px;height:9px}
+.krtOpt{display:flex;align-items:flex-start;gap:10px;padding:8px 6px;border-top:1px solid var(--line)}
+.krtOpt input{margin-top:3px;width:20px;height:20px;accent-color:var(--acc)}
+.krtOpt.on{background:#101a12;border-radius:8px}
+.krtNote{border:1px solid #cfd6d0;background:#000;border-radius:10px;padding:10px;margin:8px 0;font-size:13px}
+body.blackout #torCard{border-color:#cfd6d0}
