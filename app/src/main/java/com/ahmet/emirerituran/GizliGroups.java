@@ -566,7 +566,7 @@ final class GizliGroups {
         }
         st().markGroupRead(gid);
     }
-    private GizliStore.Contact contactOf(String id) {
+    GizliStore.Contact contactOf(String id) {
         if (id == null || id.isEmpty()) return null;
         byte[] p = GizliCrypto.parseId(id);
         if (p != null) {

@@ -582,6 +582,7 @@
       { label: '📞 Sesli ara (Tor)', fn: doCall },
       { label: '⏱ Kaybolan mesajlar: ' + ttlText(c.ttl), fn: ttlMenu },
       { label: '🔐 Güvenlik numarası / doğrula', fn: safety },
+      { label: '📦 Kurye paketi hazırla (SD/USB)', fn: courierOut },
       { label: '✎ Takma adı değiştir', fn: function () { prompt2('Takma ad', 'Örn. Mehmet', c.alias, 'Kaydet', function (v) { G.contactAction(c.cid, 'rename', v); loadHeader(); }); } },
       { label: '📋 Kişinin kimliğini kopyala', fn: function () { G.copyText(c.id); toast('Kopyalandı (60 sn sonra panodan silinir).'); } },
       { label: '🧹 Sohbeti bu telefondan temizle', fn: function () { if (confirm('Bu sohbetteki tüm mesajlar ve dosyalar bu telefondan silinsin mi?')) { G.contactAction(c.cid, 'clear', ''); loadChat(true); } } },
@@ -590,6 +591,14 @@
       { label: 'Kapat' }
     ]);
   }
+  // v1.6.0 Kurye paketi
+  function courierOut() {
+    if (!G.courierExport) { toast('Bu sürümde yok.'); return; }
+    if (!confirm('Bu kişiye bekleyen giden mesajlar (metin ve imzalı denetim iletileri) onun anahtarına şifreli, sizin imzanızla bir dosyaya yazılacak. Dosya yalnız SD kart ya da USB belleğe kaydedilir; bulut ve dahili alan reddedilir. Dosyalar/sesli notlar pakete girmez. Devam edilsin mi?')) return;
+    var r = J(G.courierExport(S.cur), {}); if (!r.ok) toast(r.text || r.error || 'Hazırlanamadı', 5000); else toast(r.text, 4000);
+  }
+  function courierIn() { if (!G.courierImport) { toast('Bu sürümde yok.'); return; } G.courierImport(); toast('SD kart ya da USB bellekteki kurye paketini (.gzk) seçin.', 4000); }
+  window.__gzCourier = function (r) { r = typeof r === 'string' ? J(r, {}) : r; toast(r.text || '', 6000); if (r.ok && r.cid) { renderHome(); } if (S.view === 'vChat') loadChat(true); };
   function ttlMenu() {
     var opts = [[0, 'Kapalı'], [30, '30 saniye'], [300, '5 dakika'], [3600, '1 saat'], [86400, '1 gün'], [604800, '1 hafta']];
     sheet('Kaybolan mesajlar', [{ html: '<p class="small muted">Yeni mesajlar, okunduktan (gelen) / iletildikten (giden) sonra bu süre dolunca iki telefondan da silinir. Karşı tarafa da bildirilir.</p>' }].concat(opts.map(function (o) {
@@ -642,6 +651,7 @@
     call: doCall,
     chatMenu: function () { if (S.gid) groupMenu(); else chatMenu(); },
     newGroup: newGroup,
+    courierIn: courierIn,
     safety: function () { if (S.contact) safety(); },
     circuit: function () { pollCircuit(); renderCirc(); $('circOv').classList.remove('hidden'); },
     closeCirc: function () { $('circOv').classList.add('hidden'); },

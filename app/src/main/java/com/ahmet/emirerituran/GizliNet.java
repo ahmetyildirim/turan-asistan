@@ -582,6 +582,75 @@ final class GizliNet {
         });
     }
 
+    /** Gelen metin (Tor çerçevesi ya da kurye paketi): imza/yeniden adresleme denetimi. Yeni kayıt id'si, yoksa ≤0. */
+    long receiveText(GizliStore.Contact k, JSONObject o) throws Exception {
+        String mid = o.getString("mid"); String text = o.optString("text"); if (text.length() > 20000) text = text.substring(0, 20000);
+        if (!mid.matches("[0-9a-f]{8,40}")) return -1;
+        JSONObject body = j("text", text, "sent", o.optLong("ts"));
+        if (o.has("fwd")) {
+            // v1.6.0 YENİDEN ADRESLE: asıl gönderenin imzası doğrulanmadan gösterilmez; YENİDEN ADRESLENEMEZ işaretliyse reddedilir
+            JSONObject f = o.optJSONObject("fwd"); String why = GizliCtl.fwdCheck(f);
+            if (why != null) {
+                if (st().msgByMid(k.id, mid, 0) == null && !GizliCtl.seen(fwdDrops, mid)) { GizliCtl.markSeen(fwdDrops, mid); sysMsg(k, "⚠ Yeniden adreslenmiş ileti reddedildi (" + why + ")."); }
+                return -1;
+            }
+            body = j("text", f.optString("text"), "sent", o.optLong("ts"), "fwd", f, "fwdBy", GizliCrypto.idOf(k.pub));
+        } else if (o.has("sig")) {
+            boolean nf = o.optBoolean("nf");
+            boolean ok = GizliCtl.msgVerify(GizliCrypto.idOf(k.pub), mid, o.optLong("ts"), myId(), nf, text, o.optString("sig"));
+            if (ok) { body.put("sig", o.optString("sig")); body.put("nf", nf); }
+            else body.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez.");
+        }
+        return st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", body);
+    }
+
+    // ---------- v1.6.0 Kurye paketi ----------
+    GizliStore.Contact contactById(String id) {
+        byte[] pub = GizliCrypto.parseId(id); if (pub == null) return null;
+        for (GizliStore.Contact c : st().contacts()) if (GizliCrypto.eq(c.pub, pub)) return c;
+        return null;
+    }
+    /** Bekleyen giden kuyruk (metin + imzalı denetim iletileri) → alıcıya şifreli, imzalı paket. Dosyalar pakete girmez. */
+    Object courierExport(long cid) {
+        GizliStore.Contact k = st().contact(cid);
+        if (k == null || !k.ok()) return "Yalnız onaylı kişiye kurye paketi hazırlanır.";
+        JSONArray msgs = new JSONArray(), ctls = new JSONArray(); List<Long> ids = new ArrayList<>(); int files = 0;
+        for (GizliStore.Msg m : st().pendingOut(cid)) {
+            if (m.body.has("cancelled") && !"c".equals(m.kind)) continue;
+            if ("t".equals(m.kind)) {
+                JSONObject mo = j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl);
+                try { if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); } if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd")); } catch (Exception ignored) {}
+                msgs.put(mo); ids.add(m.id);
+            } else if ("c".equals(m.kind) && m.body.optJSONObject("env") != null) { ctls.put(m.body.optJSONObject("env")); ids.add(m.id); }
+            else if ("f".equals(m.kind)) files++;
+        }
+        if (msgs.length() == 0 && ctls.length() == 0) return files > 0 ? "Kuyrukta yalnız dosya var; dosyalar kurye paketine girmez (Tor ile gider)." : "Bu kişiye bekleyen giden ileti yok.";
+        long now = System.currentTimeMillis();
+        byte[] pkg = GizliCourier.build(st().seed(), k.pub, j("msgs", msgs, "ctls", ctls), now);
+        if (pkg.length > GizliCourier.MAX_BYTES) return "Paket çok büyük.";
+        for (Long id : ids) { GizliStore.Msg m = st().msg(id); if (m != null) { try { m.body.put("courier", now); } catch (Exception ignored) {} st().updateBody(id, m.body); } }
+        emit("msgs", j("cid", cid));
+        return pkg;
+    }
+    /** Kurye paketini içe aktar: imza, alıcı, tanıdık gönderen ve tekrar denetimi; iletiler mid ile tekilleşir. */
+    JSONObject courierImport(byte[] data) {
+        java.util.Set<String> seen = new HashSet<>(GizliStore.prefs(ctx).getStringSet("kuryePids", new HashSet<String>()));
+        GizliCourier.Opened r = GizliCourier.open(data, st().seed(), id -> { GizliStore.Contact c = contactById(id); return c != null && c.ok(); }, seen);
+        if (r.error != null) return j("ok", false, "text", r.error);
+        GizliStore.Contact k = contactById(r.from);
+        if (k == null) return j("ok", false, "text", "Gönderen bulunamadı.");
+        seen.add(r.pid);
+        if (seen.size() > 500) { java.util.Iterator<String> it = seen.iterator(); while (seen.size() > 500 && it.hasNext()) { it.next(); it.remove(); } }
+        GizliStore.prefs(ctx).edit().putStringSet("kuryePids", seen).apply();
+        int nNew = 0, nCtl = 0;
+        JSONArray msgs = r.inner.optJSONArray("msgs"), ctls = r.inner.optJSONArray("ctls");
+        if (msgs != null) for (int i = 0; i < msgs.length() && i < 2000; i++) { try { JSONObject o = msgs.getJSONObject(i); if (receiveText(k, o) > 0) nNew++; } catch (Exception ignored) {} }
+        if (ctls != null) for (int i = 0; i < ctls.length() && i < 2000; i++) { try { handleCtl(k, ctls.getJSONObject(i)); nCtl++; } catch (Exception ignored) {} }
+        sysMsg(k, "📦 Kurye paketi içe aktarıldı (" + GizliCtl.dtg(r.ts) + "): " + nNew + " yeni ileti, " + nCtl + " denetim iletisi.");
+        if (nNew > 0) received(k);
+        return j("ok", true, "text", "Kurye paketi doğrulandı: " + nNew + " yeni ileti, " + nCtl + " denetim iletisi.", "cid", k.id);
+    }
+
     // ---------- v1.6.0 TEKRAR İSTE: parçalı aktarım ----------
     private void queueFile2(final Session s, final GizliStore.Msg m) {
         final String key = s.k.id + ":" + m.mid + ":h";
@@ -758,25 +827,8 @@ final class GizliNet {
         switch (type) {
             case T_MSG: {
                 JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
-                String mid = o.getString("mid"); String text = o.optString("text"); if (text.length() > 20000) text = text.substring(0, 20000);
-                JSONObject body = j("text", text, "sent", o.optLong("ts"));
-                if (o.has("fwd")) {
-                    // v1.6.0 YENİDEN ADRESLE: asıl gönderenin imzası doğrulanmadan gösterilmez; YENİDEN ADRESLENEMEZ işaretliyse reddedilir
-                    JSONObject f = o.optJSONObject("fwd"); String why = GizliCtl.fwdCheck(f);
-                    if (why != null) {
-                        s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2));
-                        if (st().msgByMid(k.id, mid, 0) == null && !GizliCtl.seen(fwdDrops, mid)) { GizliCtl.markSeen(fwdDrops, mid); sysMsg(k, "⚠ Yeniden adreslenmiş ileti reddedildi (" + why + ")."); }
-                        break;
-                    }
-                    body = j("text", f.optString("text"), "sent", o.optLong("ts"), "fwd", f, "fwdBy", GizliCrypto.idOf(k.pub));
-                } else if (o.has("sig")) {
-                    boolean nf = o.optBoolean("nf");
-                    boolean ok = GizliCtl.msgVerify(GizliCrypto.idOf(k.pub), mid, o.optLong("ts"), myId(), nf, text, o.optString("sig"));
-                    if (ok) { body.put("sig", o.optString("sig")); body.put("nf", nf); }
-                    else body.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez.");
-                }
-                long id = st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", body);
-                s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2));
+                long id = receiveText(k, o);
+                s.sendJ(T_ACK, j("mids", new JSONArray().put(o.getString("mid")), "st", 2));
                 if (id > 0) received(k);
                 break;
             }

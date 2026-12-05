@@ -56,6 +56,35 @@ final class GizliCrypto {
         return out;
     }
 
+    /** v1.6.0: Ed25519 kimlik anahtarından X25519 (RFC 7748 birational eşleme). Kurye paketi ve yakın hat için. */
+    static byte[] edToXPriv(byte[] seed) {
+        byte[] h = sha512(seed); byte[] k = new byte[32]; System.arraycopy(h, 0, k, 0, 32);
+        k[0] &= (byte) 248; k[31] &= 127; k[31] |= 64; wipe(h); return k;
+    }
+    private static final java.math.BigInteger P25519 = java.math.BigInteger.ONE.shiftLeft(255).subtract(java.math.BigInteger.valueOf(19));
+    static byte[] edToXPub(byte[] edPub) {
+        if (edPub == null || edPub.length != 32) throw new SecurityException("anahtar");
+        byte[] be = new byte[32]; for (int i = 0; i < 32; i++) be[i] = edPub[31 - i]; be[0] &= 0x7f;
+        java.math.BigInteger y = new java.math.BigInteger(1, be);
+        if (y.compareTo(P25519) >= 0) throw new SecurityException("anahtar");
+        java.math.BigInteger den = java.math.BigInteger.ONE.subtract(y).mod(P25519);
+        if (den.signum() == 0) throw new SecurityException("anahtar");
+        java.math.BigInteger u = java.math.BigInteger.ONE.add(y).multiply(den.modInverse(P25519)).mod(P25519);
+        byte[] ub = u.toByteArray(); byte[] out = new byte[32];
+        for (int i = 0; i < 32 && i < ub.length; i++) out[i] = ub[ub.length - 1 - i];
+        return out;
+    }
+    /** Tek seferlik anahtarla ChaCha20-Poly1305 (nonce sıfır; anahtar yalnız bir kez kullanılmalı). */
+    static byte[] sealOnce(byte[] key, byte[] pt, byte[] aad) {
+        ChaCha20Poly1305 c = new ChaCha20Poly1305(); c.init(true, new AEADParameters(new KeyParameter(key), 128, new byte[12], aad));
+        byte[] out = new byte[c.getOutputSize(pt.length)]; int n = c.processBytes(pt, 0, pt.length, out, 0);
+        try { c.doFinal(out, n); } catch (InvalidCipherTextException e) { throw new RuntimeException(e); }
+        return out;
+    }
+    static byte[] openOnce(byte[] key, byte[] ct, byte[] aad) throws InvalidCipherTextException {
+        ChaCha20Poly1305 c = new ChaCha20Poly1305(); c.init(false, new AEADParameters(new KeyParameter(key), 128, new byte[12], aad));
+        byte[] out = new byte[c.getOutputSize(ct.length)]; int n = c.processBytes(ct, 0, ct.length, out, 0); c.doFinal(out, n); return out;
+    }
     static byte[] hkdf(byte[] ikm, byte[] salt, byte[] info, int len) {
         HKDFBytesGenerator g = new HKDFBytesGenerator(new SHA256Digest()); g.init(new HKDFParameters(ikm, salt, info));
         byte[] o = new byte[len]; g.generateBytes(o, 0, len); return o;

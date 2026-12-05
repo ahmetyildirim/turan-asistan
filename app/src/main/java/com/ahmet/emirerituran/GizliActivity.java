@@ -62,7 +62,8 @@ import java.util.Map;
  * Arayüz assets/www/gizli.html; yerel köprü "GizliNative".
  */
 public class GizliActivity extends Activity {
-    private static final int REQ_FILE = 61, REQ_QR_CAM = 62, REQ_QR_PICK = 63, REQ_MIC = 64, REQ_NOTIF = 65;
+    private static final int REQ_FILE = 61, REQ_QR_CAM = 62, REQ_QR_PICK = 63, REQ_MIC = 64, REQ_NOTIF = 65, REQ_KURYE_SAVE = 66, REQ_KURYE_OPEN = 67;
+    private volatile byte[] kuryePkg; private volatile long kuryeCid;
     private WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private static volatile boolean unlocked = false;
@@ -279,6 +280,22 @@ public class GizliActivity extends Activity {
                 case "delete": st().deleteGMsg(id); net().emit("gmsgs", GizliNet.j("gid", gid)); return "{\"ok\":true}";
                 default: return err("Bilinmeyen işlem");
             }
+        }
+        /** v1.6.0 Kurye paketi: dışa aktar (kişinin bekleyen giden kuyruğu) / içe aktar. */
+        @JavascriptInterface public String courierExport(long cid) {
+            if (!allowed()) return err("Kilitli");
+            Object r = net().courierExport(cid);
+            if (r instanceof String) return GizliNet.j("ok", false, "text", (String) r).toString();
+            kuryePkg = (byte[]) r; kuryeCid = cid;
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, "kurye-" + System.currentTimeMillis() / 1000 + ".gzk");
+            ui.post(() -> startActivityForResult(i, REQ_KURYE_SAVE));
+            return GizliNet.j("ok", true, "pick", true, "text", "SD kart ya da USB bellekte bir konum seçin.").toString();
+        }
+        @JavascriptInterface public String courierImport() {
+            if (!allowed()) return err("Kilitli");
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            ui.post(() -> startActivityForResult(i, REQ_KURYE_OPEN));
+            return GizliNet.j("ok", true, "pick", true).toString();
         }
         /** v1.6.0: nf = YENİDEN ADRESLENEMEZ. */
         @JavascriptInterface public long sendEx(long cid, String text, boolean nf) { return allowed() ? net().sendText(cid, text, nf, null) : -1; }
@@ -546,8 +563,36 @@ public class GizliActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK) return;
         if (req == REQ_FILE && data != null && data.getData() != null) { final Uri u = data.getData(); final long cid = fileCid; new Thread(() -> prepareFile(cid, u), "gz-file").start(); }
+        if (req == REQ_KURYE_SAVE && data != null && data.getData() != null) { final Uri u = data.getData(); new Thread(() -> kuryeSave(u), "gz-kurye").start(); }
+        if (req == REQ_KURYE_OPEN && data != null && data.getData() != null) { final Uri u = data.getData(); new Thread(() -> kuryeOpen(u), "gz-kurye").start(); }
         if (req == REQ_QR_CAM) new Thread(() -> decodeQr(Uri.fromFile(new File(getCacheDir(), "gizli/qr.jpg"))), "gz-qr").start();
         if (req == REQ_QR_PICK && data != null && data.getData() != null) { final Uri u = data.getData(); new Thread(() -> decodeQr(u), "gz-qr").start(); }
+    }
+
+    // ----- v1.6.0 Kurye paketi: yalnız çıkarılabilir harici depolama (SD kart / USB) -----
+    private boolean kuryeUriOk(Uri u) {
+        try { return GizliCourier.removableDoc(u.getAuthority(), android.provider.DocumentsContract.getDocumentId(u)); } catch (Exception e) { return false; }
+    }
+    private void kuryeResult(org.json.JSONObject r) { final String s = r.toString(); ui.post(() -> js("__gzCourier", s)); }
+    private void kuryeSave(Uri u) {
+        byte[] pkg = kuryePkg; kuryePkg = null;
+        if (!kuryeUriOk(u)) {
+            try { android.provider.DocumentsContract.deleteDocument(getContentResolver(), u); } catch (Exception ignored) {}
+            if (pkg != null) GizliCrypto.wipe(pkg);
+            kuryeResult(GizliNet.j("ok", false, "text", "Kurye paketi yalnız SD karta ya da USB belleğe kaydedilir (bulut ve dahili alan reddedildi). Dosya oluşturulmadı."));
+            return;
+        }
+        if (pkg == null) { kuryeResult(GizliNet.j("ok", false, "text", "Paket hazır değil.")); return; }
+        try (java.io.OutputStream o = getContentResolver().openOutputStream(u, "wt")) { o.write(pkg); kuryeResult(GizliNet.j("ok", true, "text", "Kurye paketi kaydedildi (" + (pkg.length / 1024 + 1) + " KB). Alıcının anahtarına şifreli ve imzalıdır; yalnız o açabilir.")); }
+        catch (Exception e) { kuryeResult(GizliNet.j("ok", false, "text", "Kaydedilemedi.")); }
+    }
+    private void kuryeOpen(Uri u) {
+        if (!kuryeUriOk(u)) { kuryeResult(GizliNet.j("ok", false, "text", "Kurye paketi yalnız SD karttan ya da USB bellekten içe aktarılır.")); return; }
+        try (InputStream in = getContentResolver().openInputStream(u)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) { b.write(buf, 0, n); if (b.size() > GizliCourier.MAX_BYTES) { kuryeResult(GizliNet.j("ok", false, "text", "Dosya çok büyük; kurye paketi değil.")); return; } }
+            kuryeResult(net().courierImport(b.toByteArray()));
+        } catch (Exception e) { kuryeResult(GizliNet.j("ok", false, "text", "Okunamadı.")); }
     }
 
     private void decodeQr(Uri u) {
