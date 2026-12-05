@@ -33,7 +33,8 @@ final class GizliGroup {
 
     static final String OP_INVITE = "invite", OP_KEY = "key", OP_ADD = "add", OP_REMOVE = "remove",
             OP_LEAVE = "leave", OP_CLOSE = "close", OP_RENAME = "rename",
-            OP_MSG = "msg", OP_VOICE = "voice", OP_ACK = "ack";
+            OP_MSG = "msg", OP_VOICE = "voice", OP_ACK = "ack",
+            OP_CTL = "ctl";   // v1.6.0: içinde GizliCtl imzalı zarfı (iptal/düzeltme/anlaşıldı/taslak/onay)
 
     static String newGid() { return GizliCrypto.hex(GizliCrypto.rand(16)); }
     static byte[] newKey() { return GizliCrypto.rand(32); }
@@ -196,7 +197,8 @@ final class GizliGroup {
         String op = env.optString("op", "");
         String gid = env.optString("gid", "");
         if (gid.length() < 16 || !gid.matches("[0-9a-f]+")) return Result.fail("geçersiz grup");
-        if (OP_ACK.equals(op) || OP_MSG.equals(op) || OP_VOICE.equals(op) || OP_LEAVE.equals(op)) {
+        if (OP_ACK.equals(op) || OP_MSG.equals(op) || OP_VOICE.equals(op) || OP_LEAVE.equals(op) || OP_CTL.equals(op)) {
+            // OP_CTL: grup imzası değil, içteki GizliCtl zarfının gönderen imzası GizliCtl.authorize ile doğrulanır
             // imza gerekmez (LEAVE üyeden gelir; MSG/ACK içerik zaten grup anahtarıyla veya oturumla korunur)
         } else if (needsSig(op)) {
             if (cur == null) {
@@ -222,6 +224,7 @@ final class GizliGroup {
             case OP_MSG:
             case OP_VOICE: return applyMsg(cur, env);
             case OP_ACK: return Result.ok(cur, false);
+            case OP_CTL: return env.optJSONObject("c") != null ? Result.ok(cur, false) : Result.fail("denetim boş");
             default: return Result.fail("bilinmeyen işlem");
         }
     }

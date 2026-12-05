@@ -231,8 +231,12 @@ public class GizliActivity extends Activity {
         @JavascriptInterface public String messages(long cid, long before) {
             JSONArray a = new JSONArray(); if (!allowed()) return "[]";
             for (GizliStore.Msg m : st().messages(cid, before, 80)) {
+                if ("c".equals(m.kind)) continue;   // v1.6.0: imzalı denetim iletileri balon değildir
                 JSONObject o = GizliNet.j("id", m.id, "dir", m.dir, "ts", m.ts, "st", m.st, "kind", m.kind, "ttl", m.ttl, "exp", m.exp);
                 try {
+                    for (String key : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "origText", "wilco"}) if (m.body.has(key)) o.put(key, m.body.get(key));
+                    if (m.dir == 1) { int[] w = GizliCtl.wilcoCounts(m.body); o.put("wilcoCur", w[0]).put("wilcoStale", w[1]); }
+                    if (m.body.has("ctl")) { GizliStore.Msg c = st().msgByMid(cid, m.body.optString("ctl"), 1); if (c != null) o.put("ctlSt", c.st); }
                     if ("f".equals(m.kind)) { o.put("name", m.body.optString("name")); o.put("mime", m.body.optString("mime")); o.put("size", m.body.optLong("size")); if (m.body.has("thumb")) o.put("thumb", m.body.optString("thumb")); }
                     else o.put("text", m.body.optString("text"));
                 } catch (Exception ignored) {}
@@ -241,6 +245,34 @@ public class GizliActivity extends Activity {
             return a.toString();
         }
         @JavascriptInterface public long send(long cid, String text) { return allowed() ? net().sendText(cid, text) : -1; }
+        // ----- v1.6.0 GERİ ÇEK / İPTAL / DÜZELTME / ANLAŞILDI / iki aşamalı yayın -----
+        @JavascriptInterface public String msgAction(long cid, long id, String action, String arg) {
+            if (!allowed()) return err("Kilitli");
+            switch (action == null ? "" : action) {
+                case "recall": return net().recall(cid, id).toString();
+                case "cancel": return net().cancelMsg(cid, id).toString();
+                case "correct": return net().correctMsg(cid, id, arg).toString();
+                case "wilco": return net().wilco(cid, id).toString();
+                default: return err("Bilinmeyen işlem");
+            }
+        }
+        @JavascriptInterface public String groupMsgAction(String gid, long id, String action, String arg) {
+            if (!allowed()) return err("Kilitli");
+            GizliGroups g = net().groups;
+            switch (action == null ? "" : action) {
+                case "recall": return g.recall(gid, id).toString();
+                case "cancel": return g.cancel(gid, id).toString();
+                case "correct": return g.correct(gid, id, arg).toString();
+                case "wilco": return g.wilco(gid, id).toString();
+                case "publish": return g.publishDraft(gid, id, arg).toString();
+                case "reject": return g.rejectDraft(gid, id).toString();
+                case "delete": st().deleteGMsg(id); net().emit("gmsgs", GizliNet.j("gid", gid)); return "{\"ok\":true}";
+                default: return err("Bilinmeyen işlem");
+            }
+        }
+        /** Öncelikli duyuru (-2: FLASH yalnız komutan onayıyla → Onaya sun). */
+        @JavascriptInterface public long sendGroupPrio(String gid, String text, String prio) { return allowed() ? net().groups.sendText(gid, text, prio, null, null) : -1; }
+        @JavascriptInterface public String submitDraft(String gid, String text, String prio) { return allowed() ? net().groups.submitDraft(gid, text, prio).toString() : err("Kilitli"); }
 
         // ----- v1.5.3 gruplar -----
         @JavascriptInterface public String groups() { return allowed() ? net().groups.list().toString() : "[]"; }

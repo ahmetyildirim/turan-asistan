@@ -47,7 +47,7 @@ import java.util.concurrent.Executors;
 final class GizliNet {
     interface Ui { void event(String type, JSONObject data); }
 
-    static final int T_MSG = 1, T_ACK = 2, T_FILE = 3, T_CHUNK = 4, T_FEND = 5, T_ACCEPT = 6, T_TTL = 7, T_CALL = 8, T_AUDIO = 9, T_PING = 10, T_PONG = 11, T_GRP = 12;
+    static final int T_MSG = 1, T_ACK = 2, T_FILE = 3, T_CHUNK = 4, T_FEND = 5, T_ACCEPT = 6, T_TTL = 7, T_CALL = 8, T_AUDIO = 9, T_PING = 10, T_PONG = 11, T_GRP = 12, T_CTL = 13;
     static final long MAX_FILE = 50L * 1024 * 1024;
 
     private static GizliNet inst;
@@ -516,6 +516,14 @@ final class GizliNet {
         List<String> racks = readReceipts() ? st().pendingReadAcks(cid) : new ArrayList<String>();
         if (!racks.isEmpty()) { s.sendJ(T_ACK, j("mids", new JSONArray(racks), "st", 3)); st().clearReadAcks(cid, racks); }
         for (GizliStore.Msg m : st().pendingOut(cid)) {
+            // v1.6.0: GERİ ÇEK yarışı — yazmadan hemen önce claim; geri çekilmişse hiç gönderme
+            if (m.body.has("cancelled") && !"c".equals(m.kind)) { st().outStatus(cid, m.mid, 2); continue; }   // iptal edilmiş asıl mesaj yeniden gönderilmez
+            if (!st().claimOut(cid, m.mid)) continue;
+            if ("c".equals(m.kind)) {
+                JSONObject env = m.body.optJSONObject("env");
+                if (env != null) { s.sendJ(T_CTL, env); st().outStatus(cid, m.mid, 1); }
+                continue;
+            }
             if ("t".equals(m.kind)) {
                 s.sendJ(T_MSG, j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl));
                 st().outStatus(cid, m.mid, 1);
@@ -565,6 +573,13 @@ final class GizliNet {
                 long id = st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", j("text", text, "sent", o.optLong("ts")));
                 s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2));
                 if (id > 0) received(k);
+                break;
+            }
+            case T_CTL: {
+                JSONObject c = new JSONObject(new String(p, StandardCharsets.UTF_8));
+                try { handleCtl(k, c); } catch (Exception e) { dlog("ctl err " + e.getMessage()); }
+                String cm = c.optString("cmid", "");
+                if (cm.matches("[0-9a-f]{8,40}")) s.sendJ(T_ACK, j("mids", new JSONArray().put(cm), "st", 2));
                 break;
             }
             case T_ACK: {
@@ -893,6 +908,87 @@ final class GizliNet {
         } catch (Exception ignored) {}
     }
     void cancelCallNote() { NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE); if (nm != null) nm.cancel(GizliService.NOTE_CALL); }
+
+
+    // ---------- v1.6.0 GERİ ÇEK / İPTAL / DÜZELTME / ANLAŞILDI (ikili) ----------
+    String myId() { byte[] p = st().myPub(); return p == null ? "" : GizliCrypto.idOf(p); }
+    /** GERİ ÇEK: yalnız kuyruktaki (Tor'a yazılmamış) mesaj; gönderim başladıysa "zaten gönderildi". */
+    JSONObject recall(long cid, long id) {
+        int r = st().recallOut(cid, id);
+        emit("msgs", j("cid", cid));
+        return j("ok", r == GizliCtl.RECALL_OK, "code", r, "text", GizliCtl.recallText(r));
+    }
+    private void queueCtl(long cid, JSONObject env, String label) {
+        st().insertMsg(env.optString("cmid"), cid, 1, System.currentTimeMillis(), 0, 0, "c", j("env", env, "text", label));
+        kick(cid);
+    }
+    /** İPTAL (§337): gönderilmiş mesaj için imzalı kontrol; karşı çevrimdışıysa kuyrukta bekler. */
+    JSONObject cancelMsg(long cid, long id) {
+        GizliStore.Contact k = st().contact(cid); GizliStore.Msg m = st().msg(id);
+        if (k == null || m == null || m.cid != cid || m.dir != 1 || !("t".equals(m.kind) || "f".equals(m.kind))) return j("ok", false, "text", "Bu öğe iptal edilemez.");
+        if (m.body.has("cancelled")) return j("ok", false, "text", "Zaten iptal edildi.");
+        if (m.st == 0) { JSONObject r = recall(cid, id); if (r.optBoolean("ok")) return r; m = st().msg(id); if (m == null) return r; }
+        long now = System.currentTimeMillis();
+        JSONObject env = GizliCtl.make(GizliCtl.OP_CANCEL, GizliCtl.scopeDirect(GizliCrypto.idOf(k.pub)), m.mid, null, 0, null, st().seed(), now);
+        JSONObject nb = GizliCtl.applyCancel(m.body, now, false);
+        try { nb.put("origText", m.body.optString("text", m.body.optString("name", ""))); nb.put("ctl", env.optString("cmid")); } catch (Exception ignored) {}
+        st().updateBody(m.id, nb);
+        queueCtl(cid, env, "İPTAL");
+        return j("ok", true, "text", "İPTAL imzalandı; karşıya Tor üzerinden iletilecek.");
+    }
+    /** DÜZELTME (§338): yeni metin imzalı gider; alıcıda geçmiş görünür kalır. */
+    JSONObject correctMsg(long cid, long id, String text) {
+        GizliStore.Contact k = st().contact(cid); GizliStore.Msg m = st().msg(id);
+        if (text == null || text.trim().isEmpty()) return j("ok", false, "text", "Düzeltme metni boş.");
+        if (k == null || m == null || m.cid != cid || m.dir != 1 || !"t".equals(m.kind)) return j("ok", false, "text", "Yalnız gönderilmiş metin düzeltilir.");
+        if (m.body.has("cancelled")) return j("ok", false, "text", "İptal edilmiş mesaj düzeltilemez.");
+        text = text.trim(); if (text.length() > GizliCtl.MAX_TEXT) text = text.substring(0, GizliCtl.MAX_TEXT);
+        if (m.st == 0 && st().recallOut(cid, id) == GizliCtl.RECALL_OK) { sendText(cid, text); emit("msgs", j("cid", cid)); return j("ok", true, "text", "Mesaj henüz gönderilmemişti: eskisi geri çekildi, düzeltilmiş hâli kuyruğa alındı."); }
+        long now = System.currentTimeMillis();
+        JSONObject env = GizliCtl.make(GizliCtl.OP_CORRECT, GizliCtl.scopeDirect(GizliCrypto.idOf(k.pub)), m.mid, text, 0, null, st().seed(), now);
+        JSONObject nb = GizliCtl.applyCorrect(m.body, text, now, false);
+        try { nb.put("ctl", env.optString("cmid")); } catch (Exception ignored) {}
+        st().updateBody(m.id, nb);
+        queueCtl(cid, env, "DÜZELTME");
+        return j("ok", true, "text", "DÜZELTME imzalandı; karşıya Tor üzerinden iletilecek.");
+    }
+    /** ANLAŞILDI: alıcı teyidi (imzalı). Düzeltme/iptal sonrası yeniden teyit için de kullanılır. */
+    JSONObject wilco(long cid, long id) {
+        GizliStore.Contact k = st().contact(cid); GizliStore.Msg m = st().msg(id);
+        if (k == null || m == null || m.cid != cid || m.dir != 0 || "sys".equals(m.kind)) return j("ok", false, "text", "Teyit edilemez.");
+        long now = System.currentTimeMillis();
+        JSONObject env = GizliCtl.make(GizliCtl.OP_ACK, GizliCtl.scopeDirect(GizliCrypto.idOf(k.pub)), m.mid, null, GizliCtl.rev(m.body), null, st().seed(), now);
+        st().updateBody(m.id, GizliCtl.applyOwnWilco(m.body, now));
+        queueCtl(cid, env, "ANLAŞILDI");
+        return j("ok", true, "text", "ANLAŞILDI gönderiliyor.");
+    }
+    /** Gelen imzalı kontrol: doğrula, yetkilendir, uygula (sessizce silmez). */
+    void handleCtl(GizliStore.Contact k, JSONObject c) {
+        String me = myId(), peer = GizliCrypto.idOf(k.pub), op = c.optString("op"), target = c.optString("target");
+        boolean ack = GizliCtl.OP_ACK.equals(op);
+        GizliStore.Msg t = st().msgByMid(k.id, target, ack ? 1 : 0);
+        GizliCtl.Target tg = t == null ? GizliCtl.Target.of(false, null, null, false, false)
+                : GizliCtl.Target.of(true, ack ? me : peer, t.kind, t.body.has("cancelled"), ack);
+        String why = GizliCtl.authorize(c, peer, me, null, null, true, tg);
+        if (why != null) {
+            dlog("ctl drop " + why);
+            if (why.startsWith("imza") || why.startsWith("kapsam") || why.startsWith("imzalayan")) sysMsg(k, "⚠ Geçersiz imzalı denetim iletisi reddedildi (" + why + ").");
+            return;
+        }
+        long ts = c.optLong("ts");
+        if (GizliCtl.OP_CANCEL.equals(op)) {
+            JSONObject nb = GizliCtl.applyCancel(t.body, ts, false);
+            if ("f".equals(t.kind)) { String f = t.body.optString("file", ""); if (!f.isEmpty()) GizliStore.secureDelete(new File(st().filesDir, f)); nb.remove("file"); }
+            st().updateBody(t.id, nb);
+            notifyUser("Gizli Hat: bir mesaj İPTAL EDİLDİ", false);
+        } else if (GizliCtl.OP_CORRECT.equals(op)) {
+            st().updateBody(t.id, GizliCtl.applyCorrect(t.body, c.optString("text"), ts, false));
+            notifyUser("Gizli Hat: bir mesaj DÜZELTİLDİ", false);
+        } else if (ack) {
+            st().updateBody(t.id, GizliCtl.applyPeerWilco(t.body, peer, ts, c.optInt("rev")));
+        }
+        emit("msgs", j("cid", k.id));
+    }
 
     static void reset() { synchronized (GizliNet.class) { if (inst != null) { inst.stop(); inst = null; } } }
 }

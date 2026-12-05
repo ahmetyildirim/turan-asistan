@@ -242,12 +242,12 @@ final class GizliStore extends SQLiteOpenHelper {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE id=?", new String[]{String.valueOf(id)})) { return c.moveToFirst() ? row(c) : null; }
     }
     synchronized Msg lastMsg(long cid) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND kind!='sys' ORDER BY id DESC LIMIT 1", new String[]{String.valueOf(cid)})) { return c.moveToFirst() ? row(c) : null; }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND kind NOT IN ('sys','c') ORDER BY id DESC LIMIT 1", new String[]{String.valueOf(cid)})) { return c.moveToFirst() ? row(c) : null; }
     }
     /** Karşıya henüz iletilmemiş (onay gelmemiş) giden mesajlar. */
     synchronized List<Msg> pendingOut(long cid) {
         List<Msg> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND dir=1 AND st<2 AND kind!='sys' ORDER BY id", new String[]{String.valueOf(cid)})) { while (c.moveToNext()) out.add(row(c)); }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND dir=1 AND st<2 AND kind NOT IN ('sys','r') ORDER BY id", new String[]{String.valueOf(cid)})) { while (c.moveToNext()) out.add(row(c)); }
         return out;
     }
     synchronized List<String> pendingReadAcks(long cid) {
@@ -256,7 +256,7 @@ final class GizliStore extends SQLiteOpenHelper {
         return out;
     }
     synchronized boolean hasPending(long cid) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM msg WHERE cid=? AND ((dir=1 AND st<2 AND kind!='sys') OR (dir=0 AND rack=1)) LIMIT 1", new String[]{String.valueOf(cid)})) { return c.moveToFirst(); }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM msg WHERE cid=? AND ((dir=1 AND st<2 AND kind NOT IN ('sys','r')) OR (dir=0 AND rack=1)) LIMIT 1", new String[]{String.valueOf(cid)})) { return c.moveToFirst(); }
     }
     synchronized void clearReadAcks(long cid, List<String> mids) {
         for (String m : mids) getWritableDatabase().execSQL("UPDATE msg SET rack=0 WHERE cid=? AND mid=? AND dir=0", new Object[]{cid, m});
@@ -471,7 +471,7 @@ final class GizliStore extends SQLiteOpenHelper {
         }
     }
     synchronized GMsg lastGMsg(String gid) {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE gid=? AND kind!='sys' ORDER BY id DESC LIMIT 1", new String[]{gid})) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE gid=? AND kind NOT IN ('sys','c') ORDER BY id DESC LIMIT 1", new String[]{gid})) {
             return c.moveToFirst() ? grow(c) : null;
         }
     }
@@ -524,7 +524,7 @@ final class GizliStore extends SQLiteOpenHelper {
         if (memberPub == null) return out;
         String h = hidx(memberPub);
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT " + GCOLS + " FROM gmsg WHERE dir=1 AND kind!='sys' AND mid IN (SELECT mid FROM gack WHERE hpub=? AND st<2) ORDER BY id",
+                "SELECT " + GCOLS + " FROM gmsg WHERE dir=1 AND kind NOT IN ('sys','r') AND mid IN (SELECT mid FROM gack WHERE hpub=? AND st<2) ORDER BY id",
                 new String[]{h})) {
             while (c.moveToNext()) out.add(grow(c));
         }
@@ -565,6 +565,89 @@ final class GizliStore extends SQLiteOpenHelper {
     }
     private void deleteGFile(GMsg m) {
         String f = m.body.optString("file", ""); if (!f.isEmpty()) secureDelete(new File(filesDir, f));
+    }
+
+
+    // ---------- v1.6.0 GERİ ÇEK / İPTAL / DÜZELTME / taslak ----------
+    synchronized Msg msgByMid(long cid, String mid, int dir) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND mid=? AND dir=?", new String[]{String.valueOf(cid), mid, String.valueOf(dir)})) { return c.moveToFirst() ? row(c) : null; }
+    }
+    synchronized void updateBody(long id, JSONObject b) {
+        ContentValues cv = new ContentValues(); cv.put("body", encS(b.toString()));
+        getWritableDatabase().update("msg", cv, "id=?", new String[]{String.valueOf(id)});
+    }
+    synchronized void setKind(long id, String kind) { getWritableDatabase().execSQL("UPDATE msg SET kind=? WHERE id=?", new Object[]{kind, id}); }
+    synchronized GMsg gMsgById(long id) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + GCOLS + " FROM gmsg WHERE id=?", new String[]{String.valueOf(id)})) { return c.moveToFirst() ? grow(c) : null; }
+    }
+    synchronized void updateGBody(long id, JSONObject b) {
+        ContentValues cv = new ContentValues(); cv.put("body", encS(b.toString()));
+        getWritableDatabase().update("gmsg", cv, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** İkili kuyruk görünümü (anahtar = mid) — GizliCtl.claim/recall aynı kilitte (bu nesne). */
+    private GizliCtl.Outbox directBox(final long cid) {
+        return new GizliCtl.Outbox() {
+            public Object lock() { return GizliStore.this; }
+            public int status(String mid) { Msg m = msgByMid(cid, mid, 1); return m == null ? -1 : m.st; }
+            public String kind(String mid) { Msg m = msgByMid(cid, mid, 1); return m == null ? null : m.kind; }
+            public void setStatus(String mid, int st) { getWritableDatabase().execSQL("UPDATE msg SET st=? WHERE cid=? AND mid=? AND dir=1", new Object[]{st, cid, mid}); }
+            public void markRecalled(String mid, long ts) {
+                Msg m = msgByMid(cid, mid, 1); if (m == null) return;
+                try { m.body.put("recalled", ts); } catch (Exception ignored) {}
+                updateBody(m.id, m.body); setKind(m.id, "r");
+                if (m.body.has("file") && !"r".equals(m.kind)) { String f = m.body.optString("file", ""); if (!f.isEmpty()) secureDelete(new File(filesDir, f)); }
+            }
+        };
+    }
+    /** Gönderim iş parçacığı Tor'a yazmadan hemen önce çağırır; geri çekilmişse false. */
+    synchronized boolean claimOut(long cid, String mid) { return GizliCtl.claim(directBox(cid), mid); }
+    synchronized int recallOut(long cid, long id) {
+        Msg m = msg(id); if (m == null || m.cid != cid || m.dir != 1) return GizliCtl.RECALL_GONE;
+        return GizliCtl.recall(directBox(cid), m.mid, System.currentTimeMillis());
+    }
+    /** Grup: üye başına claim (gack st 0→1). */
+    synchronized boolean gClaim(final String gid, final String mid, byte[] memberPub) {
+        final String h = hidx(memberPub);
+        return GizliCtl.claim(new GizliCtl.Outbox() {
+            public Object lock() { return GizliStore.this; }
+            public int status(String k) { try (Cursor c = getReadableDatabase().rawQuery("SELECT st FROM gack WHERE gid=? AND mid=? AND hpub=?", new String[]{gid, mid, h})) { return c.moveToFirst() ? c.getInt(0) : -1; } }
+            public String kind(String k) { GMsg g = gMsg(gid, mid, 1); return g == null ? null : g.kind; }
+            public void setStatus(String k, int st) { getWritableDatabase().execSQL("UPDATE gack SET st=? WHERE gid=? AND mid=? AND hpub=? AND st<?", new Object[]{st, gid, mid, h, st}); }
+            public void markRecalled(String k, long ts) {}
+        }, mid);
+    }
+    /** Grup: hiçbir üyeye yazılmamışsa (tüm gack 0) kesin geri çekme. */
+    synchronized int gRecall(final String gid, long id) {
+        final GMsg g0 = gMsgById(id); if (g0 == null || !gid.equals(g0.gid) || g0.dir != 1) return GizliCtl.RECALL_GONE;
+        final String mid = g0.mid;
+        return GizliCtl.recall(new GizliCtl.Outbox() {
+            public Object lock() { return GizliStore.this; }
+            public int status(String k) {
+                GMsg g = gMsg(gid, mid, 1); if (g == null) return -1;
+                try (Cursor c = getReadableDatabase().rawQuery("SELECT MAX(st) FROM gack WHERE gid=? AND mid=?", new String[]{gid, mid})) { return c.moveToFirst() && !c.isNull(0) ? c.getInt(0) : 0; }
+            }
+            public String kind(String k) { GMsg g = gMsg(gid, mid, 1); return g == null ? null : g.kind; }
+            public void setStatus(String k, int st) {}
+            public void markRecalled(String k, long ts) {
+                GMsg g = gMsg(gid, mid, 1); if (g == null) return;
+                try { g.body.put("recalled", ts); g.body.remove("env"); } catch (Exception ignored) {}
+                updateGBody(g.id, g.body);
+                getWritableDatabase().execSQL("UPDATE gmsg SET kind='r' WHERE id=?", new Object[]{g.id});
+                getWritableDatabase().delete("gack", "gid=? AND mid=?", new String[]{gid, mid});
+            }
+        }, mid, System.currentTimeMillis());
+    }
+    /** Sesle "geri çek": en son kuyruktaki (st=0) ikili ya da grup mesajı. [tür, kimlik, cid|gid] */
+    synchronized String[] lastQueued() {
+        String[] best = null; long bt = -1;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT id, cid, ts FROM msg WHERE dir=1 AND st=0 AND kind IN ('t','f') ORDER BY ts DESC LIMIT 1", null)) {
+            if (c.moveToFirst()) { best = new String[]{"d", String.valueOf(c.getLong(0)), String.valueOf(c.getLong(1))}; bt = c.getLong(2); }
+        }
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT g.id, g.gid, g.ts FROM gmsg g WHERE g.dir=1 AND g.kind IN ('t','v') AND NOT EXISTS (SELECT 1 FROM gack a WHERE a.gid=g.gid AND a.mid=g.mid AND a.st>0) ORDER BY g.ts DESC LIMIT 1", null)) {
+            if (c.moveToFirst() && c.getLong(2) > bt) best = new String[]{"g", String.valueOf(c.getLong(0)), c.getString(1)};
+        }
+        return best;
     }
 
     // ---------- panik silme ----------
