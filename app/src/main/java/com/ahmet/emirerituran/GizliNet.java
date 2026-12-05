@@ -542,6 +542,7 @@ final class GizliNet {
                 try {
                     if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); }
                     if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd"));
+                    if (m.body.has("aig")) mo.put("aig", GizliAig.tag(m.body.optJSONObject("aig").optString("role")));
                 } catch (Exception ignored) {}
                 s.sendJ(T_MSG, mo);
                 st().outStatus(cid, m.mid, 1);
@@ -601,7 +602,55 @@ final class GizliNet {
             if (ok) { body.put("sig", o.optString("sig")); body.put("nf", nf); }
             else body.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez.");
         }
+        JSONObject ag = GizliAig.sanitize(o.optJSONObject("aig")); if (ag != null) body.put("aig", ag);
         return st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", body);
+    }
+
+    // ---------- v1.6.0 Adres grubu (AIG) ----------
+    JSONArray aigLists() {
+        byte[] b = st().meta("aig"); if (b == null) return new JSONArray();
+        try { return new JSONArray(new String(b, StandardCharsets.UTF_8)); } catch (Exception e) { return new JSONArray(); }
+    }
+    private void aigSave(JSONArray a) { st().meta("aig", a.toString().getBytes(StandardCharsets.UTF_8)); }
+    private Set<Long> okCids() { Set<Long> s = new HashSet<>(); for (GizliStore.Contact c : st().contacts()) if (c.ok()) s.add(c.id); return s; }
+    JSONObject aigSave(String id, String name, JSONArray members) {
+        String why = GizliAig.validate(name, members, okCids()); if (why != null) return j("ok", false, "text", why);
+        if (id == null || !id.matches("[0-9a-f]{12}")) id = GizliCrypto.hex(GizliCrypto.rand(6));
+        JSONObject old = GizliAig.find(aigLists(), id), l = GizliAig.make(id, name, members);
+        try { if (old != null && old.has("last")) l.put("last", old.get("last")); } catch (Exception ignored) {}
+        JSONArray a = GizliAig.upsert(aigLists(), l); if (a == null) return j("ok", false, "text", "En çok " + GizliAig.MAX_LISTS + " adres grubu.");
+        aigSave(a); return j("ok", true, "id", id, "text", "Adres grubu kaydedildi (yalnız bu telefonda, şifreli).");
+    }
+    JSONObject aigDelete(String id) { aigSave(GizliAig.remove(aigLists(), id)); return j("ok", true, "text", "Adres grubu silindi."); }
+    /** Her muhataba ayrı kopya, kendi ikili Tor hattından; muhatap yalnız kendi rolünü görür. */
+    JSONObject aigSend(String id, String text, boolean nf) {
+        JSONObject l = GizliAig.find(aigLists(), id); if (l == null) return j("ok", false, "text", "Adres grubu bulunamadı.");
+        if (text == null || text.trim().isEmpty()) return j("ok", false, "text", "Metin boş.");
+        JSONArray ms = l.optJSONArray("members"), items = new JSONArray(); int n = 0, skip = 0; Set<Long> ok = okCids();
+        for (int i = 0; ms != null && i < ms.length(); i++) {
+            JSONObject m = ms.optJSONObject(i); long cid = m.optLong("cid"); String role = m.optString("role");
+            if (!ok.contains(cid)) { skip++; continue; }
+            JSONObject tag = GizliAig.tag(role);
+            try { tag.put("list", l.optString("name")); } catch (Exception ignored) {}   // liste adı yalnız gönderende kalır (flush yalnız rolü yollar)
+            long mid = sendText(cid, text.trim(), nf, null, tag);
+            if (mid > 0) { n++; items.put(j("cid", cid, "id", mid, "role", role)); }
+        }
+        try { l.put("last", j("ts", System.currentTimeMillis(), "items", items)); } catch (Exception ignored) {}
+        aigSave(GizliAig.upsert(aigLists(), l));
+        return j("ok", n > 0, "n", n, "text", n + " muhataba ayrı ayrı şifreli kopya kuyruğa alındı" + (skip > 0 ? " (" + skip + " kişi onaylı değil, atlandı)" : "") + ".");
+    }
+    /** Son gönderimin muhatap bazında durumu: iletildi/okundu ve (yalnız EYLEM) ANLAŞILDI. */
+    JSONObject aigStatus(String id) {
+        JSONObject l = GizliAig.find(aigLists(), id); if (l == null) return j("ok", false);
+        JSONObject last = l.optJSONObject("last"); JSONArray out = new JSONArray(); int act = 0, wil = 0, del = 0;
+        JSONArray it = last == null ? null : last.optJSONArray("items");
+        for (int i = 0; it != null && i < it.length(); i++) {
+            JSONObject x = it.optJSONObject(i); GizliStore.Msg m = st().msg(x.optLong("id")); GizliStore.Contact c = st().contact(x.optLong("cid"));
+            int stt = m == null ? -1 : m.st; boolean w = m != null && GizliCtl.wilcoCounts(m.body)[0] > 0; boolean e = GizliAig.EYLEM.equals(x.optString("role"));
+            if (stt >= 2) del++; if (e) { act++; if (w) wil++; }
+            out.put(j("name", c == null ? "?" : (c.alias != null && !c.alias.isEmpty() ? c.alias : GizliCrypto.shortId(c.pub)), "role", x.optString("role"), "st", stt, "wilco", w));
+        }
+        return j("ok", true, "ts", last == null ? 0 : last.optLong("ts"), "items", out, "delivered", del, "n", out.length(), "eylem", act, "wilco", wil);
     }
 
     // ---------- v1.6.0 Kurye paketi ----------
@@ -619,7 +668,7 @@ final class GizliNet {
             if (m.body.has("cancelled") && !"c".equals(m.kind)) continue;
             if ("t".equals(m.kind)) {
                 JSONObject mo = j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl);
-                try { if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); } if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd")); } catch (Exception ignored) {}
+                try { if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); } if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd")); if (m.body.has("aig")) mo.put("aig", GizliAig.tag(m.body.optJSONObject("aig").optString("role"))); } catch (Exception ignored) {}
                 msgs.put(mo); ids.add(m.id);
             } else if ("c".equals(m.kind) && m.body.optJSONObject("env") != null) { ctls.put(m.body.optJSONObject("env")); ids.add(m.id); }
             else if ("f".equals(m.kind)) files++;
@@ -938,13 +987,15 @@ final class GizliNet {
      * v1.6.0: her metin gönderenin kimlik anahtarıyla imzalanır (GZMSG1: mid|ts|gönderen|alıcı|nf|sha256(metin)) — YENİDEN ADRESLE
      * bu imzayı değiştirmeden taşır. nf = "YENİDEN ADRESLENEMEZ". fwd != null ise yeniden adreslenen asıl ileti (metni onunki).
      */
-    long sendText(long cid, String text, boolean nf, JSONObject fwd) {
+    long sendText(long cid, String text, boolean nf, JSONObject fwd) { return sendText(cid, text, nf, fwd, null); }
+    long sendText(long cid, String text, boolean nf, JSONObject fwd, JSONObject aig) {
         GizliStore.Contact k = st().contact(cid); if (k == null || "blocked".equals(k.state)) return -1;
         if (fwd != null) text = fwd.optString("text");
         if (text == null || text.trim().isEmpty()) return -1;
         String mid = GizliCrypto.hex(GizliCrypto.rand(10)); long now = System.currentTimeMillis();
         JSONObject b = j("text", text);
         try {
+            if (aig != null) b.put("aig", aig);
             if (fwd != null) b.put("fwd", fwd);
             else { b.put("nf", nf); b.put("sig", GizliCtl.msgSign(st().seed(), mid, now, myId(), GizliCrypto.idOf(k.pub), nf, text)); }
         } catch (Exception ignored) {}

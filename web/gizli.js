@@ -369,6 +369,11 @@
     if (m.fwd) body = '<div class="fwd"><div class="b small">↪ YENİDEN ADRESLENDİ</div><div class="small">İLK GÖNDEREN: <b>' + esc(m.fwd.fromName) + '</b> · ' + esc(m.fwd.dtg) + '</div><div class="small muted">Asıl alıcı: ' + esc(m.fwd.to) + '</div><div class="small">YENİDEN ADRESLEYEN: <b>' + esc(m.fwd.by) + '</b></div>' +
       (m.fwd.verified ? '<div class="small ok">✔ asıl gönderenin imzası doğrulandı</div>' : '<div class="small warnTxt">⚠ imza doğrulanamadı</div>') + '</div>' + body;
     if (m.nf) body += '<div class="small muted">🔒 YENİDEN ADRESLENEMEZ</div>';
+    if (m.aig) {
+      if (m.dir === 1) body += '<div class="small muted">📇 AIG' + (m.aig.list ? ' “' + esc(m.aig.list) + '”' : '') + ' · ' + esc(m.aig.role) + '</div>';
+      else if (m.aig.role === 'EYLEM') body += (m.wilco && !m.reack) ? '<div class="small ok">EYLEM İÇİN · ✔ ANLAŞILDI verildi</div>' : '<div class="stamp re">EYLEM İÇİN — ANLAŞILDI verin <button class="reackBtn">ANLAŞILDI</button></div>';
+      else body += '<div class="small muted">BİLGİ İÇİN (teyit gerekmez)</div>';
+    }
     if (m.verify) body += m.verify.ans === 'yes' ? '<div class="small ok">✔ GÖNDEREN DOĞRULADI · ' + esc(m.verify.dtg || '') + '</div>' : '<div class="stamp cx">⛔ DOĞRULANMADI · ' + esc(m.verify.dtg || '') + '</div>';
     else if (m.vq) body += '<div class="small muted">🔐 Doğrulama soruldu (' + esc(m.vq.dtg || '') + ') — yanıt bekleniyor</div>';
     if (m.prio) h += '<div>' + prioBadge(m.prio) + (m.annSigned ? '<span class="small ok" title="Komutan imzası doğrulandı">✔ komutan imzalı</span>' : '') + '</div>';
@@ -378,7 +383,7 @@
         (m.origText ? '<div class="small muted strike">' + esc(m.origText) + '</div>' : '<div class="small muted">İçerik gönderen tarafından kaldırıldı.</div>');
     } else if (m.corrected) body += '<div class="stamp cr"><a class="histLink">DÜZELTİLDİ (geçmişi gör)</a> · ' + esc(m.corrected.dtg || '') + (m.corrected.by === 'komutan' ? ' (komutan)' : '') + '</div>';
     if (m.drafterName) body += '<div class="small muted sub">Hazırlayan: ' + esc(m.drafterName) + '</div>';
-    if (m.dir !== 1 && m.reack) body += '<div class="stamp re">YENİDEN TEYİT GEREKLİ <button class="reackBtn">ANLAŞILDI</button></div>';
+    if (m.dir !== 1 && m.reack && !(m.aig && m.aig.role === 'EYLEM')) body += '<div class="stamp re">YENİDEN TEYİT GEREKLİ <button class="reackBtn">ANLAŞILDI</button></div>';
     else if (m.dir !== 1 && m.wilco) body += '<div class="small ok">✔ ANLAŞILDI</div>';
     if (m.dir === 1 && (m.wilcoCur || m.wilcoStale)) body += '<div class="small ' + (m.wilcoStale ? 'warnTxt' : 'ok') + '">ANLAŞILDI: ' + m.wilcoCur + (m.wilcoStale ? ' · yeniden teyit bekleniyor: ' + m.wilcoStale : '') + '</div>';
     if (m.dir === 1 && (m.cancelled || m.corrected)) {
@@ -597,6 +602,50 @@
     if (!confirm('Bu kişiye bekleyen giden mesajlar (metin ve imzalı denetim iletileri) onun anahtarına şifreli, sizin imzanızla bir dosyaya yazılacak. Dosya yalnız SD kart ya da USB belleğe kaydedilir; bulut ve dahili alan reddedilir. Dosyalar/sesli notlar pakete girmez. Devam edilsin mi?')) return;
     var r = J(G.courierExport(S.cur), {}); if (!r.ok) toast(r.text || r.error || 'Hazırlanamadı', 5000); else toast(r.text, 4000);
   }
+  // v1.6.0 Adres grupları (AIG)
+  function aigMenu() {
+    var lists = J(G.aigLists ? G.aigLists() : '[]', []), items = [{ html: '<p class="small muted">Kayıtlı adres listeleri yalnız bu telefonda, şifreli durur. Gönderimde her muhataba <b>ayrı</b> şifreli kopya kendi Tor hattından gider; muhataplar birbirini görmez. Yalnız <b>EYLEM</b> muhatapları ANLAŞILDI verir; <b>BİLGİ</b> muhatapları teyit vermez.</p>' }];
+    lists.forEach(function (l) {
+      var e = l.members.filter(function (m) { return m.role === 'EYLEM'; }).length;
+      items.push({ label: '📇 ' + l.name + ' (' + l.members.length + ' muhatap · ' + e + ' EYLEM)', fn: function () { aigOne(l); } });
+    });
+    items.push({ label: '＋ Yeni adres grubu', cls: 'primary', fn: function () { aigEdit(null); } });
+    items.push({ label: 'Kapat' }); sheet('Adres grupları (AIG)', items);
+  }
+  function aigOne(l) {
+    sheet(l.name, [
+      { html: '<div class="small">' + l.members.map(function (m) { return esc(m.name) + ' — <b>' + esc(m.role) + '</b>'; }).join('<br>') + '</div>' },
+      { label: '📣 Bu gruba gönder', cls: 'primary', fn: function () { prompt2('AIG: ' + l.name, 'Emir / mesaj metni', '', 'Her muhataba ayrı gönder', function (v) { if (!v.trim()) return; var r = J(G.aigSend(l.id, v, !!S.nf), {}); toast(r.text || r.error || '', 5000); renderHome(); }, true); } },
+      { label: '📊 Son gönderimin durumu', fn: function () { aigStat(l); } },
+      { label: '✎ Düzenle', fn: function () { aigEdit(l); } },
+      { label: '🗑 Sil', fn: function () { if (confirm('“' + l.name + '” adres grubu silinsin mi? (Gönderilmiş mesajlar silinmez.)')) { var r = J(G.aigDelete(l.id), {}); toast(r.text || ''); } } },
+      { label: 'Kapat' }
+    ]);
+  }
+  function aigStat(l) {
+    var r = J(G.aigStatus(l.id), {}); if (!r.ok || !r.n) { toast('Bu grupla henüz gönderim yapılmadı.'); return; }
+    var h = '<p class="small">' + hhmm(r.ts) + ' · iletildi ' + r.delivered + '/' + r.n + ' · ANLAŞILDI ' + r.wilco + '/' + r.eylem + ' (EYLEM)</p>' + r.items.map(function (x) {
+      return '<div class="small">' + esc(x.name) + ' — ' + esc(x.role) + ' · ' + (x.st >= 3 ? 'okundu' : x.st === 2 ? 'iletildi' : x.st === 1 ? 'gönderildi' : x.st === 0 ? 'kuyrukta' : '—') + (x.role === 'EYLEM' ? (x.wilco ? ' · ✔ ANLAŞILDI' : ' · ⏳ teyit bekleniyor') : '') + '</div>';
+    }).join('');
+    sheet('Durum: ' + l.name, [{ html: h }, { label: 'Kapat' }]);
+  }
+  function aigEdit(l) {
+    var cts = J(G.contacts(), []).filter(function (c) { return c.state === 'ok'; });
+    if (!cts.length) { toast('Önce onaylı kişi ekleyin.'); return; }
+    var cur = {}; if (l) l.members.forEach(function (m) { cur[m.cid] = m.role; });
+    var rows = cts.map(function (c) { var r = cur[c.cid] || ''; return '<label class="row between"><span>' + esc(c.name) + '</span><select data-cid="' + c.cid + '"><option value=""' + (r ? '' : ' selected') + '>—</option><option value="EYLEM"' + (r === 'EYLEM' ? ' selected' : '') + '>EYLEM</option><option value="BİLGİ"' + (r === 'BİLGİ' ? ' selected' : '') + '>BİLGİ</option></select></label>'; }).join('');
+    sheet(l ? 'Adres grubunu düzenle' : 'Yeni adres grubu', [
+      { html: '<input type="text" id="aigName" placeholder="Ad (ör. Bölük komutanları)" maxlength="60"><div class="mt">' + rows + '</div>' },
+      { label: 'Kaydet', cls: 'primary', keep: true, fn: function () {
+        var ms = []; document.querySelectorAll('#sheet select[data-cid]').forEach(function (x) { if (x.value) ms.push({ cid: +x.getAttribute('data-cid'), role: x.value }); });
+        var r = J(G.aigSave(l ? l.id : '', $('aigName').value, JSON.stringify(ms)), {});
+        if (!r.ok) { toast(r.text || r.error || 'Kaydedilemedi', 4000); return; }
+        closeSheet(); toast(r.text); aigMenu();
+      } },
+      { label: 'Vazgeç' }
+    ]);
+    $('aigName').value = l ? l.name : '';
+  }
   function courierIn() { if (!G.courierImport) { toast('Bu sürümde yok.'); return; } G.courierImport(); toast('SD kart ya da USB bellekteki kurye paketini (.gzk) seçin.', 4000); }
   window.__gzCourier = function (r) { r = typeof r === 'string' ? J(r, {}) : r; toast(r.text || '', 6000); if (r.ok && r.cid) { renderHome(); } if (S.view === 'vChat') loadChat(true); };
   function ttlMenu() {
@@ -652,6 +701,7 @@
     chatMenu: function () { if (S.gid) groupMenu(); else chatMenu(); },
     newGroup: newGroup,
     courierIn: courierIn,
+    aig: aigMenu,
     safety: function () { if (S.contact) safety(); },
     circuit: function () { pollCircuit(); renderCirc(); $('circOv').classList.remove('hidden'); },
     closeCirc: function () { $('circOv').classList.add('hidden'); },

@@ -235,7 +235,7 @@ public class GizliActivity extends Activity {
                 if ("c".equals(m.kind)) continue;   // v1.6.0: imzalı denetim iletileri balon değildir
                 JSONObject o = GizliNet.j("id", m.id, "dir", m.dir, "ts", m.ts, "st", m.st, "kind", m.kind, "ttl", m.ttl, "exp", m.exp);
                 try {
-                    for (String key : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "origText", "wilco", "verify", "vq", "nf", "warn", "match", "status", "target"}) if (m.body.has(key)) o.put(key, m.body.get(key));
+                    for (String key : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "origText", "wilco", "verify", "vq", "nf", "warn", "match", "status", "target", "aig"}) if (m.body.has(key)) o.put(key, m.body.get(key));
                     o.put("signed", m.body.has("sig") || m.body.has("fwd"));
                     net().groups.fwdDecor(o, m.body);
                     if (m.dir == 1) { int[] w = GizliCtl.wilcoCounts(m.body); o.put("wilcoCur", w[0]).put("wilcoStale", w[1]); }
@@ -281,6 +281,27 @@ public class GizliActivity extends Activity {
                 default: return err("Bilinmeyen işlem");
             }
         }
+        /** v1.6.0 Adres grupları (AIG): yalnız bu telefonda, şifreli. */
+        @JavascriptInterface public String aigLists() {
+            if (!allowed()) return "[]";
+            org.json.JSONArray a = net().aigLists(), out = new org.json.JSONArray();
+            try {
+                for (int i = 0; i < a.length(); i++) {
+                    org.json.JSONObject l = a.getJSONObject(i), o = new org.json.JSONObject().put("id", l.optString("id")).put("name", l.optString("name"));
+                    org.json.JSONArray ms = l.optJSONArray("members"), mo = new org.json.JSONArray();
+                    for (int k2 = 0; ms != null && k2 < ms.length(); k2++) { org.json.JSONObject m = ms.getJSONObject(k2); GizliStore.Contact c = st().contact(m.optLong("cid")); mo.put(new org.json.JSONObject().put("cid", m.optLong("cid")).put("role", m.optString("role")).put("name", c == null ? "?" : (c.alias != null && !c.alias.isEmpty() ? c.alias : GizliCrypto.shortId(c.pub)))); }
+                    o.put("members", mo); out.put(o);
+                }
+            } catch (Exception ignored) {}
+            return out.toString();
+        }
+        @JavascriptInterface public String aigSave(String id, String name, String membersJson) {
+            if (!allowed()) return err("Kilitli");
+            try { return net().aigSave(id, name, new org.json.JSONArray(membersJson)).toString(); } catch (Exception e) { return err("Liste bozuk."); }
+        }
+        @JavascriptInterface public String aigDelete(String id) { return allowed() ? net().aigDelete(id).toString() : err("Kilitli"); }
+        @JavascriptInterface public String aigSend(String id, String text, boolean nf) { return allowed() ? net().aigSend(id, text, nf).toString() : err("Kilitli"); }
+        @JavascriptInterface public String aigStatus(String id) { return allowed() ? net().aigStatus(id).toString() : err("Kilitli"); }
         /** v1.6.0 Kurye paketi: dışa aktar (kişinin bekleyen giden kuyruğu) / içe aktar. */
         @JavascriptInterface public String courierExport(long cid) {
             if (!allowed()) return err("Kilitli");

@@ -65,6 +65,7 @@
         </div>
         <div class="muted small" id="myFp"></div>
       </div>
+      <button class="link wide" data-act="aig">📇 Adres grupları (AIG)</button>
       <button class="link wide" data-act="courierIn">📦 Kurye paketini içe aktar (SD/USB)</button>
       <div class="row between mt"><h2>Gruplar</h2><button class="primary" data-act="newGroup">＋ Grup kur</button></div>
       <div id="groupList"></div>
@@ -164,6 +165,8 @@
       <p>Dosya ve sesli notlar 32 KB'lık parçalar hâlinde gelir; her parçanın özeti gönderenin başlığıyla karşılaştırılır. Bağlantı koparsa ya da bir parça bozuk gelirse yalnız eksik/bozuk parçalar Tor üzerinden yeniden istenir (otomatik 3 tur, sonra <b>↻ TEKRAR İSTE</b> düğmesi). Yarım parçalar telefonda şifreli durur; tamamlanınca tüm dosyanın özeti doğrulanır. Karşı taraf 1.6.0 öncesiyse eski yöntem (baştan gönderme) kullanılır.</p>
       <h3>Kurye paketi (v1.6.0)</h3>
       <p>Tor hiç yoksa: sohbet menüsünden <b>📦 Kurye paketi hazırla</b>. O kişiye bekleyen giden metinler ve imzalı denetim iletileri, <b>yalnız onun anahtarıyla açılabilen</b> ve sizin kimlik anahtarınızla <b>imzalı</b> bir dosyaya yazılır. Dosya yalnız SD kart ya da USB belleğe kaydedilir (bulut ve dahili alan reddedilir). Öbür telefonda ana ekrandaki <b>📦 Kurye paketini içe aktar</b> ile açılır: alıcı ve imza doğrulanır, aynı paket ikinci kez kabul edilmez, iletiler tekrarlanmaz. Tor geri gelince aynı iletiler yeniden gitse de karşıda bir kez görünür. Dosya ve sesli notlar pakete girmez. Paketi taşıyan kişi içeriği okuyamaz ama paketin varlığını ve boyunu görür.</p>
+      <h3>Adres grupları — AIG (v1.6.0)</h3>
+      <p>Ana ekranda <b>📇 Adres grupları</b>: muhatapları <b>EYLEM</b> ya da <b>BİLGİ</b> olarak işaretleyip listeyi kaydedin (yalnız bu telefonda, şifreli). <b>Bu gruba gönder</b> dediğinizde her muhataba ayrı şifreli kopya kendi Tor hattından gider; muhataplar birbirini ve listeyi görmez, yalnız kendi rolünü görür. Yalnız EYLEM muhataplarından ANLAŞILDI beklenir; <b>Son gönderimin durumu</b> kimin aldığını ve teyit ettiğini gösterir.</p>
       <h3>Nasıl bağlanırım?</h3>
       <ol>
         <li>Her iki kişi de Gizli Hat'ta kimliğini oluşturur ve <b>Çevrimiçi ol</b>'a basar (Tor'a bağlanmak ilk seferde 10–60 sn sürer).</li>
