@@ -72,8 +72,10 @@ final class GizliTor {
     synchronized void stop() {
         wantOnline = false; ready = false; published = false; publishStarted = false; phase = "Çevrimdışı"; progress = 0;
         final String oid = onionId; onionId = null;
+        final java.util.List<String> ex; synchronized (extras) { ex = new java.util.ArrayList<>(extras); extras.clear(); } authed.clear();
         new Thread(() -> {
-            try { TorControlConnection c = ctl; if (c != null) { if (oid != null) synchronized (GizliTor.this) { c.delOnion(oid); } conf("DisableNetwork", "1"); } } catch (Exception ignored) {}
+            try { TorControlConnection c = ctl; if (c != null) { if (oid != null) synchronized (GizliTor.this) { c.delOnion(oid); }
+                for (String e : ex) try { synchronized (GizliTor.this) { net.freehaven.tor.control.GzControl.delOnion(c, e); } } catch (Exception ignored) {} conf("DisableNetwork", "1"); } } catch (Exception ignored) {}
         }, "gz-tor-off").start();
         fire();
     }
@@ -160,6 +162,30 @@ final class GizliTor {
         published = false; phase = "Tor bağlı · onion yayınlanıyor"; fire();
         startPoller();
         return onionId;
+    }
+
+    /** v1.6.0 KAPI/İÇ HAT: ek onion hizmetleri (kimlik / iç hatlar). clientAuthPub null değilse yalnız o istemci çözebilir (ClientAuthV3). */
+    final java.util.Set<String> extras = new java.util.HashSet<>();
+    final java.util.Set<String> authed = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    String addService(byte[] seed, String target, byte[] clientAuthPub) throws Exception {
+        TorControlConnection c = ctl; if (c == null) throw new IllegalStateException("Tor hazır değil");
+        String key = Base64.encodeToString(GizliCrypto.torExpandedKey(seed), Base64.NO_WRAP);
+        String auth = clientAuthPub == null ? null : GizliCrypto.base32(clientAuthPub).toUpperCase(java.util.Locale.ROOT);
+        String want = GizliCrypto.onionOf(GizliCrypto.edPublic(seed));
+        synchronized (extras) { if (extras.contains(want)) return want; }
+        String id; synchronized (this) { id = net.freehaven.tor.control.GzControl.addOnion(c, key, target, auth); }
+        synchronized (extras) { extras.add(id); } return id;
+    }
+    void delService(String onion) {
+        TorControlConnection c = ctl; synchronized (extras) { if (!extras.remove(onion)) return; }
+        if (c != null) try { synchronized (this) { net.freehaven.tor.control.GzControl.delOnion(c, onion); } } catch (Exception ignored) {}
+    }
+    /** Karşının iç hattı için istemci anahtarını Tor belleğine ekler (oturum başına bir kez). */
+    void clientAuth(String onion, byte[] priv) throws Exception {
+        if (authed.contains(onion)) return;
+        TorControlConnection c = ctl; if (c == null) throw new IllegalStateException("Tor hazır değil");
+        synchronized (this) { net.freehaven.tor.control.GzControl.clientAuthAdd(c, onion, Base64.encodeToString(priv, Base64.NO_WRAP)); }
+        authed.add(onion);
     }
 
     void allowPublishRetry() { if (onionId == null) publishStarted = false; }

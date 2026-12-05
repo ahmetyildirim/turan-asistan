@@ -210,7 +210,8 @@
       { label: '📷 QR tara (kamera)', keep: true, fn: function () { G.scanQr(true); } },
       { label: '🖼 QR görselini seç', keep: true, fn: function () { G.scanQr(false); } },
       { label: 'Ekle ve bağlan', cls: 'primary', keep: true, fn: function () {
-        var r = J(G.addContact($('addId').value, $('addAlias').value), {});
+        var v = $('addId').value.trim();
+        var r = /^gizlihat:davet:/.test(v) && G.kapiJoin ? J(G.kapiJoin(v, $('addAlias').value), {}) : J(G.addContact(v, $('addAlias').value), {});
         if (!r.ok) { toast(r.error || 'Eklenemedi', 5000); return; }
         closeSheet(); if (r.note) toast(r.note); renderHome(); openChat(r.cid);
       } },
@@ -469,6 +470,8 @@
     if (n === '/geri çek' || n === '/gericek') { m = lastMine(); if (!m) toast('Geri çekilecek mesaj yok.'); else doAct(m, 'recall'); return true; }
     if (n === '/iptal') { m = lastMine(); if (!m) toast('İptal edilecek mesaj yok.'); else askCancel(m); return true; }
     if (n.indexOf('/düzelt') === 0 || n.indexOf('/duzelt') === 0) { m = lastMine(); var nt = t.replace(/^\s*\/\S+\s*/, ''); if (!m) toast('Düzeltilecek mesaj yok.'); else if (!nt.trim()) askCorrect(m); else doAct(m, 'correct', nt.trim()); return true; }
+    if (n === '/kapı' || n === '/kapi') { kapiMenu(); return true; }
+    if (n === '/davet') { kapiInvite(); return true; }
     if (n === '/doğrula' || n === '/dogrula') { m = lastTheirs(); if (!m) toast('Doğrulatılacak mesaj yok.'); else doAct(m, 'verify'); return true; }
     if (n === '/anlaşıldı' || n === '/anlasildi') { m = lastTheirs(); if (!m) toast('Teyit edilecek mesaj yok.'); else doAct(m, 'wilco'); return true; }
     var om = /^\/(onaya sun|onayasun)\s*(flash|immediate|priority|routine)?\s*([\s\S]*)$/i.exec(t.trim().replace(/^\/onaya\s+sun/i, '/onaya sun'));
@@ -603,6 +606,29 @@
     var r = J(G.courierExport(S.cur), {}); if (!r.ok) toast(r.text || r.error || 'Hazırlanamadı', 5000); else toast(r.text, 4000);
   }
   // v1.6.0 Adres grupları (AIG)
+
+  // ---------- v1.6.0 KAPI / İÇ HAT ----------
+  function kapiMenu() {
+    var k = J(G.kapiStatus(), {}); if (!k.ok) { toast(k.error || 'KAPI okunamadı'); return; }
+    var info = '<p class="small muted">KAPI kipinde 0x kimliğiniz yalnız tanışma kapısıdır. Yabancılar sizi yalnız <b>10 dakika geçerli, tek kullanımlık</b> davet QR\u2019ı ile ekleyebilir. Her kişiye ona özel, yetkili bir <b>iç hat</b> verilir; kapıyı kapatmak/değiştirmek mevcut kişileri bozmaz. Bulut yok.</p>' +
+      '<p class="small" id="kapiSt">Durum: <b>' + (k.on ? 'AÇIK' : 'KAPALI') + '</b>' + (k.on ? ' · Kapı: <b>' + (k.open ? 'açık' : 'kapalı') + '</b> · Geçerli davet: ' + k.invites + ' · İç hat: ' + k.moved + '/' + (k.moved + k.pending) + (k.identity ? ' · 0x onion hâlâ yayında (' + k.pending + ' kişi iç hatta geçmedi)' : ' · 0x onion yayında değil') : '') + '</p>';
+    var items = [{ html: info }];
+    if (!k.on) items.push({ label: '🚪 KAPI kipini aç', cls: 'primary', fn: function () { J(G.kapiSet(true), {}); toast('KAPI açık: yabancılar yalnız davetle girebilir.'); kapiMenu(); } });
+    else {
+      items.push({ label: '▦ Davet QR\u2019ı oluştur (10 dk)', cls: 'primary', fn: kapiInvite });
+      items.push({ label: k.open ? '🔒 KAPIYI KAPAT' : '🔓 Kapıyı aç', fn: function () { J(G.kapiDoor(k.open ? 'close' : 'open'), {}); toast(k.open ? 'Kapı kapandı; bekleyen davetler iptal.' : 'Kapı açıldı.'); kapiMenu(); } });
+      items.push({ label: '♻ KAPIYI DEĞİŞTİR', fn: function () { J(G.kapiDoor('rotate'), {}); toast('Yeni kapı adresi; eski davetler geçersiz. Kişileriniz etkilenmedi.'); kapiMenu(); } });
+      items.push({ label: 'KAPI kipini kapat', cls: 'danger', fn: function () { J(G.kapiSet(false), {}); toast('KAPI kapalı: 0x kimliğiniz yeniden doğrudan bağlantı kabul eder.'); kapiMenu(); } });
+    }
+    items.push({ label: 'Kapat' });
+    sheet('KAPI / İç hat', items);
+  }
+  function kapiInvite() {
+    var r = J(G.kapiInvite(), {}); if (!r.ok) { toast(r.error || 'Davet oluşturulamadı', 5000); return; }
+    var until = new Date(r.exp); S.lastInvite = r.qr;
+    $('imgView').src = r.png || ''; $('imgCap').textContent = 'Tek kullanımlık davet · ' + String(until.getHours()).padStart(2, '0') + ':' + String(until.getMinutes()).padStart(2, '0') + '\u2019e kadar geçerli. Karşı taraf Kişi ekle › QR tara ile okutsun. Ekran görüntüsü alınamaz.';
+    $('imgOv').classList.remove('hidden');
+  }
   function aigMenu() {
     var lists = J(G.aigLists ? G.aigLists() : '[]', []), items = [{ html: '<p class="small muted">Kayıtlı adres listeleri yalnız bu telefonda, şifreli durur. Gönderimde her muhataba <b>ayrı</b> şifreli kopya kendi Tor hattından gider; muhataplar birbirini görmez. Yalnız <b>EYLEM</b> muhatapları ANLAŞILDI verir; <b>BİLGİ</b> muhatapları teyit vermez.</p>' }];
     lists.forEach(function (l) {
@@ -702,6 +728,7 @@
     newGroup: newGroup,
     courierIn: courierIn,
     aig: aigMenu,
+    kapi: kapiMenu,
     safety: function () { if (S.contact) safety(); },
     circuit: function () { pollCircuit(); renderCirc(); $('circOv').classList.remove('hidden'); },
     closeCirc: function () { $('circOv').classList.add('hidden'); },

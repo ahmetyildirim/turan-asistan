@@ -189,6 +189,17 @@ public class GizliActivity extends Activity {
             }
             return a.toString();
         }
+        // v1.6.0 KAPI / İÇ HAT
+        @JavascriptInterface public String kapiStatus() { if (!allowed()) return err("Kilitli"); return net().kapiStatus().toString(); }
+        @JavascriptInterface public String kapiSet(boolean on) { if (!allowed()) return err("Kilitli"); return net().kapiSet(on).toString(); }
+        @JavascriptInterface public String kapiDoor(String op) { if (!allowed()) return err("Kilitli"); return net().kapiDoor(op).toString(); }
+        @JavascriptInterface public String kapiInvite() {
+            if (!allowed()) return err("Kilitli");
+            org.json.JSONObject r = net().kapiInvite();
+            try { if (r.optBoolean("ok")) r.put("png", qrData(r.getString("qr"))); } catch (Exception ignored) {}
+            return r.toString();
+        }
+        @JavascriptInterface public String kapiJoin(String qr, String alias) { if (!allowed()) return err("Kilitli"); if (qr == null || qr.length() > 1000) return err("Davet bozuk."); return net().kapiJoin(qr, alias).toString(); }
         @JavascriptInterface public String addContact(String text, String alias) {
             if (!allowed()) return err("Kilitli");
             byte[] pub = GizliCrypto.parseId(text);
@@ -445,15 +456,7 @@ public class GizliActivity extends Activity {
         }
         @JavascriptInterface public String qr() {
             if (!allowed()) return "";
-            try {
-                String id = GizliCrypto.idOf(st().myPub());
-                Map<EncodeHintType, Object> h = new EnumMap<>(EncodeHintType.class); h.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M); h.put(EncodeHintType.MARGIN, 2);
-                BitMatrix bm = new QRCodeWriter().encode(id, BarcodeFormat.QR_CODE, 0, 0, h);
-                int w = bm.getWidth(), sc = Math.max(1, 600 / w); Bitmap b = Bitmap.createBitmap(w * sc, w * sc, Bitmap.Config.RGB_565);
-                for (int y = 0; y < w * sc; y++) for (int x = 0; x < w * sc; x++) b.setPixel(x, y, bm.get(x / sc, y / sc) ? 0xFF000000 : 0xFFFFFFFF);
-                ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, o);
-                return "data:image/png;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
-            } catch (Exception e) { return ""; }
+            return qrData(GizliCrypto.idOf(st().myPub()));
         }
         @JavascriptInterface public void scanQr(boolean camera) {
             ui.post(() -> {
@@ -675,5 +678,16 @@ public class GizliActivity extends Activity {
     static Bitmap scale(Bitmap b, int max) {
         int w = b.getWidth(), h = b.getHeight(); if (Math.max(w, h) <= max) return b;
         float f = (float) max / Math.max(w, h); return Bitmap.createScaledBitmap(b, Math.round(w * f), Math.round(h * f), true);
+    }
+    /** QR görseli (data URL). v1.6.0: kimlik ve KAPI daveti için ortak. */
+    static String qrData(String text) {
+        try {
+            Map<EncodeHintType, Object> h = new EnumMap<>(EncodeHintType.class); h.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M); h.put(EncodeHintType.MARGIN, 2);
+            BitMatrix bm = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, h);
+            int w = bm.getWidth(), sc = Math.max(1, 600 / w); Bitmap b = Bitmap.createBitmap(w * sc, w * sc, Bitmap.Config.RGB_565);
+            for (int y = 0; y < w * sc; y++) for (int x = 0; x < w * sc; x++) b.setPixel(x, y, bm.get(x / sc, y / sc) ? 0xFF000000 : 0xFFFFFFFF);
+            ByteArrayOutputStream o = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.PNG, 100, o);
+            return "data:image/png;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) { return ""; }
     }
 }

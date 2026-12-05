@@ -51,6 +51,8 @@ final class GizliNet {
     static final int T_MSG = 1, T_ACK = 2, T_FILE = 3, T_CHUNK = 4, T_FEND = 5, T_ACCEPT = 6, T_TTL = 7, T_CALL = 8, T_AUDIO = 9, T_PING = 10, T_PONG = 11, T_GRP = 12, T_CTL = 13;
     /** v1.6.0: T_CHUNK2 sıralı parça, T_CAPS yetenek bildirimi, T_FREQ eksik parça isteği (TEKRAR İSTE). */
     static final int T_CHUNK2 = 14, T_CAPS = 15, T_FREQ = 16;
+    /** v1.6.0 KAPI/İÇ HAT: T_LINE iç hat teklifi, T_LINEOK teklif alındı. */
+    static final int T_LINE = 17, T_LINEOK = 18;
     static final int MAX_PARTIALS = 8;
     static final long MAX_FILE = 50L * 1024 * 1024;
 
@@ -240,7 +242,10 @@ final class GizliNet {
             try {
                 GizliStore s = st(); if (!s.hasIdentity()) return;
                 openServer();
-                tor().publish(s.seed(), "unix:" + sockFile.getAbsolutePath());
+                JSONObject kp = kapi();
+                if (kp.optBoolean("on")) { openDoorServer(); tor().publish(GizliCrypto.unhex(kp.optString("door")), "unix:" + doorFile.getAbsolutePath()); }
+                else tor().publish(s.seed(), "unix:" + sockFile.getAbsolutePath());
+                publishExtras();
                 emit("tor", tor().status());
             } catch (Exception e) { tor().error = "Onion yayınlanamadı: " + e.getMessage(); tor().allowPublishRetry(); emit("tor", tor().status()); }
         }, "gz-publish").start();
@@ -279,6 +284,9 @@ final class GizliNet {
         try { if (server != null) server.close(); } catch (Exception ignored) {}
         try { if (bindSock != null) bindSock.close(); } catch (Exception ignored) {}
         server = null; bindSock = null;
+        try { if (doorServer != null) doorServer.close(); } catch (Exception ignored) {}
+        try { if (doorBind != null) doorBind.close(); } catch (Exception ignored) {}
+        doorServer = null; doorBind = null;
     }
 
     /** Yalnızca test derlemelerinde (-PgzTestShots) logcat'e yazar; sürümde hiçbir şey yazılmaz. İçerik/kimlik yazılmaz. */
@@ -358,7 +366,7 @@ final class GizliNet {
         dlog("session+ out=" + s.outgoing + " replaced=" + old.size());
         synchronized (backoff) { backoff.remove(s.k.id); nextTry.remove(s.k.id); lastErr.remove(s.k.id); }
         emit("presence", j("cid", s.k.id, "online", true));
-        new Thread(() -> { try { s.sendJ(T_CAPS, j("v", 17, "caps", new JSONArray().put("ctl").put("chunk2"))); } catch (Exception e) { dlog("caps " + e.getMessage()); } }, "gz-caps").start();
+        new Thread(() -> { try { s.sendJ(T_CAPS, j("v", 17, "caps", new JSONArray().put("ctl").put("chunk2").put("kapi"))); } catch (Exception e) { dlog("caps " + e.getMessage()); } }, "gz-caps").start();
         wake();
     }
     private void removeSession(Session s) {
@@ -409,7 +417,8 @@ final class GizliNet {
             s.connect(new InetSocketAddress("127.0.0.1", t.socks), 10000);
             s.setSoTimeout(150000); s.setTcpNoDelay(true);
             DataInputStream in = new DataInputStream(s.getInputStream()); OutputStream o = s.getOutputStream();
-            socks5(in, o, k.onion() + ".onion", 80, socksUser(k.id, ep));
+            String[] via = kapiDial(k); // v1.6.0: iç hat / davet kapısı / kimlik onion'ı
+            socks5(in, o, via[0] + ".onion", 80, socksUser(k.id, ep));
             byte[] seed = st().seed(); byte[] me = GizliCrypto.edPublic(seed);
             byte[][] eph = GizliCrypto.xKeyPair(); byte[] nA = GizliCrypto.rand(16);
             byte[] m1 = GizliCrypto.cat(MAGIC, me, eph[1], nA); writeH(o, m1);
@@ -418,6 +427,7 @@ final class GizliNet {
             if (!GizliCrypto.eq(edB, k.pub)) throw new SecurityException("kimlik uyuşmuyor");
             if (!GizliCrypto.verify(edB, GizliCrypto.cat("GZ1|R".getBytes(StandardCharsets.US_ASCII), m1, sl(m2, 0, 80)), sigB)) throw new SecurityException("imza geçersiz");
             writeH(o, GizliCrypto.sign(seed, GizliCrypto.cat("GZ1|I".getBytes(StandardCharsets.US_ASCII), m1, m2)));
+            if (via[1] != null) { writeH(o, GizliCrypto.unhex(via[1])); kapiTokenUsed(k); } // kapıdan girerken tek kullanımlık jeton
             byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephB), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), me, edB), 64);
             GizliCrypto.wipe(eph[0]); GizliCrypto.wipe(seed);
             s.setSoTimeout(0);
@@ -434,7 +444,8 @@ final class GizliNet {
     }
     static final class DialAborted extends IOException { DialAborted() { super("deneme yenileniyor"); } }
 
-    private void incoming(LocalSocket c) {
+    private void incoming(LocalSocket c) { incoming(c, false); }
+    private void incoming(LocalSocket c, boolean door) {
         try {
             c.setSoTimeout(60000);
             DataInputStream in = new DataInputStream(c.getInputStream()); OutputStream o = c.getOutputStream();
@@ -451,15 +462,26 @@ final class GizliNet {
             byte[] m2 = GizliCrypto.cat(body, sigB); writeH(o, m2);
             byte[] sigA = readH(in, 64);
             if (!GizliCrypto.verify(edA, GizliCrypto.cat("GZ1|I".getBytes(StandardCharsets.US_ASCII), m1, m2), sigA)) throw new SecurityException("imza geçersiz");
+            boolean invited = false;
+            if (door) {
+                byte[] tok = readH(in, 16);
+                if (k == null) { if (!kapiConsume(GizliCrypto.hex(tok))) throw new SecurityException("davet geçersiz"); invited = true; }
+            } else if (k == null && kapi().optBoolean("on")) throw new SecurityException("KAPI açık: yabancılar yalnız davetle");
             byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephA), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), edA, me), 64);
             GizliCrypto.wipe(eph[0]); GizliCrypto.wipe(seed);
             if (k == null) {
                 int pending = 0; for (GizliStore.Contact x : st().contacts()) if ("in".equals(x.state)) pending++;
                 if (pending >= 30) throw new IOException("çok fazla istek");
+                if (invited) {
+                    k = st().addContact(edA, null, "ok"); k.pendAccept = true; st().updContact(k);
+                    sysMsg(k, "Davetinizle bağlandı (KAPI). Güvenlik numarasını karşı tarafla ayrı bir kanaldan doğrulayın.");
+                    notifyUser("Gizli Hat: davetle yeni kişi", false); emit("contacts", null);
+                } else {
                 k = st().addContact(edA, null, "in");
                 sysMsg(k, "Bağlantı isteği geldi. Kimliği doğrulayıp kabul edebilir ya da reddedebilirsiniz.");
                 notifyUser("Gizli Hat: yeni bağlantı isteği", false);
                 emit("contacts", null);
+                }
             } else if ("out".equals(k.state)) {
                 // Biz eklemiştik, o da bize bağlandı → karşılıklı
                 k.state = "ok"; k.pendAccept = true; st().updContact(k); sysMsg(k, "Bağlantı kuruldu. Güvenlik numarasını karşı tarafla ayrı bir kanaldan doğrulayın."); emit("contacts", null);
@@ -523,6 +545,7 @@ final class GizliNet {
             if (k == null || "blocked".equals(k.state)) { s.close(); return; }
             if (k.pendAccept) { s.sendJ(T_ACCEPT, new JSONObject()); k.pendAccept = false; st().updContact(k); }
             if (k.pendTtl) { s.sendJ(T_TTL, j("ttl", k.ttl)); k.pendTtl = false; st().updContact(k); }
+            if ("ok".equals(k.state)) kapiOffer(s);
         }
         List<String> racks = readReceipts() ? st().pendingReadAcks(cid) : new ArrayList<String>();
         if (!racks.isEmpty()) { s.sendJ(T_ACK, j("mids", new JSONArray(racks), "st", 3)); st().clearReadAcks(cid, racks); }
@@ -607,6 +630,126 @@ final class GizliNet {
     }
 
     // ---------- v1.6.0 Adres grubu (AIG) ----------
+
+    // ---------- v1.6.0 KAPI / İÇ HAT ----------
+    final Object kapiLock = new Object();
+    private File doorFile; private LocalServerSocket doorServer; private LocalSocket doorBind;
+    JSONObject kapi() {
+        synchronized (kapiLock) {
+            byte[] b = st().meta("kapi");
+            try { if (b != null) { JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8)); for (String key : new String[]{"lines", "peer", "moved", "doors"}) if (o.optJSONObject(key) == null) o.put(key, new JSONObject()); return o; } } catch (Exception ignored) {}
+            JSONObject o = GizliKapi.fresh(); try { o.put("doors", new JSONObject()); } catch (Exception ignored) {} return o;
+        }
+    }
+    void kapiSave(JSONObject o) { synchronized (kapiLock) { st().meta("kapi", o.toString().getBytes(StandardCharsets.UTF_8)); } }
+    private synchronized void openDoorServer() throws IOException {
+        if (doorServer != null) return;
+        File d = new File(ctx.getNoBackupFilesDir(), "gizli"); d.mkdirs();
+        doorFile = new File(d, "kapi.sock"); doorFile.delete();
+        LocalSocket ls = new LocalSocket(LocalSocket.SOCKET_STREAM);
+        ls.bind(new LocalSocketAddress(doorFile.getAbsolutePath(), LocalSocketAddress.Namespace.FILESYSTEM));
+        doorBind = ls; doorServer = new LocalServerSocket(ls.getFileDescriptor());
+        final LocalServerSocket srv = doorServer;
+        new Thread(() -> {
+            int fails = 0;
+            while (running && srv == doorServer) {
+                try { final LocalSocket c = srv.accept(); fails = 0; new Thread(() -> incoming(c, true), "gz-kapi-in").start(); }
+                catch (Exception e) { if (srv != doorServer || ++fails >= 5) break; try { Thread.sleep(500); } catch (InterruptedException ie) { break; } }
+            }
+        }, "gz-kapi-accept").start();
+    }
+    /** Kimlik onion'ı (gerekiyorsa) ve tüm iç hatları ek hizmet olarak yayınlar. */
+    void publishExtras() {
+        try {
+            GizliTor t = tor(); if (!t.ready || sockFile == null) return;
+            String target = "unix:" + sockFile.getAbsolutePath();
+            byte[] seed = st().seed(); String idOnion = GizliCrypto.onionOf(GizliCrypto.edPublic(seed));
+            JSONObject kp = kapi(); List<String> okH = new ArrayList<>();
+            for (GizliStore.Contact c : st().contacts()) if ("ok".equals(c.state)) okH.add(GizliCrypto.hex(c.pub));
+            if (kp.optBoolean("on")) {
+                if (GizliKapi.publishIdentity(kp, okH)) t.addService(seed, target, null); else t.delService(idOnion);
+            } else t.delService(idOnion);
+            GizliCrypto.wipe(seed);
+            JSONObject lines = kp.getJSONObject("lines");
+            for (java.util.Iterator<String> it = lines.keys(); it.hasNext(); ) {
+                String h = it.next(); if (!okH.contains(h)) continue;
+                JSONObject l = lines.getJSONObject(h);
+                try { t.addService(GizliCrypto.unhex(l.getString("seed")), target, GizliCrypto.unhex(l.getString("cpub"))); } catch (Exception e) { dlog("line yayın " + e.getMessage()); }
+            }
+        } catch (Exception e) { dlog("kapi extras " + e.getMessage()); }
+    }
+    /** [onion, jetonHex|null] — iç hat > davet kapısı > kimlik. */
+    String[] kapiDial(GizliStore.Contact k) throws Exception {
+        JSONObject kp = kapi(); String h = GizliCrypto.hex(k.pub);
+        JSONObject line = kp.getJSONObject("peer").optJSONObject(h), door = kp.getJSONObject("doors").optJSONObject(h);
+        String target = GizliKapi.dialTarget(line, door == null ? null : door.optString("door"), k.onion());
+        if (line != null && target.equals(line.optString("onion"))) { tor().clientAuth(target, GizliCrypto.unhex(line.getString("auth"))); return new String[]{target, null}; }
+        if (door != null && target.equals(door.optString("door"))) { String tk = door.optString("token"); return new String[]{target, tk.matches("[0-9a-f]{32}") ? tk : "00000000000000000000000000000000"}; }
+        return new String[]{target, null};
+    }
+    void kapiTokenUsed(GizliStore.Contact k) {
+        synchronized (kapiLock) { try { JSONObject kp = kapi(); JSONObject d = kp.getJSONObject("doors").optJSONObject(GizliCrypto.hex(k.pub)); if (d != null) { d.remove("token"); kapiSave(kp); } } catch (Exception ignored) {} }
+    }
+    boolean kapiConsume(String token) {
+        synchronized (kapiLock) { JSONObject kp = kapi(); if (!kp.optBoolean("on")) return false; boolean ok = GizliKapi.consume(kp, token, System.currentTimeMillis()); kapiSave(kp); return ok; }
+    }
+    /** Onaylı kişiye iç hat teklifi (KAPI açık, karşı taraf "kapi" yeteneği bildirmiş, henüz geçmemiş). */
+    void kapiOffer(Session s) {
+        try {
+            if (!s.has("kapi")) return;
+            String h = GizliCrypto.hex(s.k.pub); JSONObject line;
+            synchronized (kapiLock) {
+                JSONObject kp = kapi(); if (!kp.optBoolean("on") || kp.getJSONObject("moved").has(h)) return;
+                line = kp.getJSONObject("lines").optJSONObject(h);
+                if (line == null) { line = GizliKapi.makeLine(); kp.getJSONObject("lines").put(h, line); kapiSave(kp); }
+            }
+            s.sendJ(T_LINE, GizliKapi.offer(line));
+            new Thread(this::publishExtras, "gz-kapi-line").start();
+        } catch (Exception e) { dlog("kapi offer " + e.getMessage()); }
+    }
+    private void kapiRepublish() { if (tor().ready && st().hasIdentity()) { tor().delService(GizliCrypto.onionOf(st().myPub())); onTorReady(); } }
+    JSONObject kapiStatus() {
+        JSONObject kp = kapi(); int pend = 0; JSONObject moved = kp.optJSONObject("moved");
+        List<String> okH = new ArrayList<>();
+        for (GizliStore.Contact c : st().contacts()) if ("ok".equals(c.state)) { okH.add(GizliCrypto.hex(c.pub)); if (moved == null || !moved.has(GizliCrypto.hex(c.pub))) pend++; }
+        int inv = GizliKapi.purge(kp.optJSONArray("invites"), System.currentTimeMillis()).length();
+        return j("ok", true, "on", kp.optBoolean("on"), "open", kp.optBoolean("open", true), "door", GizliKapi.doorOnion(kp), "invites", inv,
+                "lines", GizliKapi.count(kp.optJSONObject("lines")), "moved", GizliKapi.count(moved), "pending", pend, "identity", GizliKapi.publishIdentity(kp, okH));
+    }
+    JSONObject kapiSet(boolean on) { synchronized (kapiLock) { JSONObject kp = kapi(); try { kp.put("on", on); } catch (Exception ignored) {} kapiSave(kp); } kapiRepublish(); return kapiStatus(); }
+    JSONObject kapiDoor(String op) {
+        synchronized (kapiLock) {
+            JSONObject kp = kapi();
+            if ("close".equals(op)) GizliKapi.close(kp); else if ("open".equals(op)) GizliKapi.open(kp); else if ("rotate".equals(op)) GizliKapi.rotate(kp); else return j("ok", false, "error", "işlem");
+            kapiSave(kp);
+        }
+        if ("rotate".equals(op)) kapiRepublish();
+        return kapiStatus();
+    }
+    JSONObject kapiInvite() {
+        String[] inv;
+        synchronized (kapiLock) {
+            JSONObject kp = kapi();
+            if (!kp.optBoolean("on")) return j("ok", false, "error", "Önce KAPI kipini açın.");
+            if (!kp.optBoolean("open", true)) return j("ok", false, "error", "Kapı kapalı. Davet için önce kapıyı açın.");
+            byte[] seed = st().seed(); long now = System.currentTimeMillis();
+            inv = GizliKapi.makeInvite(seed, GizliKapi.doorOnion(kp), now); GizliCrypto.wipe(seed);
+            GizliKapi.addInvite(kp, inv[1], Long.parseLong(inv[2]), now); kapiSave(kp);
+        }
+        return j("ok", true, "qr", inv[0], "exp", Long.parseLong(inv[2]));
+    }
+    JSONObject kapiJoin(String qr, String alias) {
+        GizliKapi.Invite v = GizliKapi.parseInvite(qr == null ? null : qr.trim(), System.currentTimeMillis());
+        if (v.error != null) return j("ok", false, "error", v.error);
+        if (GizliCrypto.eq(v.pub, st().myPub())) return j("ok", false, "error", "Bu sizin kendi davetiniz.");
+        GizliStore.Contact k = st().byPub(v.pub);
+        if (k != null && "blocked".equals(k.state)) return j("ok", false, "error", "Bu kişi engelli.");
+        if (k == null) { k = st().addContact(v.pub, alias == null || alias.trim().isEmpty() ? null : alias.trim(), "out"); k.pendAccept = false; st().updContact(k); sysMsg(k, "Davetle eklendi (KAPI). Bağlantı kurulunca karşı taraf size ayrı bir iç hat verir."); }
+        synchronized (kapiLock) { JSONObject kp = kapi(); try { kp.getJSONObject("doors").put(GizliCrypto.hex(v.pub), j("door", v.door, "token", v.token)); } catch (Exception ignored) {} kapiSave(kp); }
+        kick(k.id); emit("contacts", null);
+        return j("ok", true, "cid", k.id);
+    }
+
     JSONArray aigLists() {
         byte[] b = st().meta("aig"); if (b == null) return new JSONArray();
         try { return new JSONArray(new String(b, StandardCharsets.UTF_8)); } catch (Exception e) { return new JSONArray(); }
@@ -899,6 +1042,24 @@ final class GizliNet {
                 if (a != null) for (int i = 0; i < a.length() && i < 32; i++) c.add(a.optString(i));
                 boolean first = s.caps == null; s.caps = c;
                 if (first) new Thread(() -> { try { flush(s); } catch (Exception e) { s.close(); } }, "gz-capflush").start();
+                break;
+            }
+            case T_LINE: {
+                if (!"ok".equals(k.state)) break;
+                JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
+                if (GizliKapi.checkOffer(o) != null) { dlog("line bozuk"); break; }
+                synchronized (kapiLock) { JSONObject kp = kapi(); kp.getJSONObject("peer").put(GizliCrypto.hex(k.pub), j("onion", o.getString("onion"), "auth", o.getString("auth"))); JSONObject d = kp.optJSONObject("doors"); if (d != null) d.remove(GizliCrypto.hex(k.pub)); kapiSave(kp); }
+                s.sendJ(T_LINEOK, j("onion", o.getString("onion")));
+                break;
+            }
+            case T_LINEOK: {
+                JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
+                boolean changed = false;
+                synchronized (kapiLock) {
+                    JSONObject kp = kapi(); JSONObject line = kp.getJSONObject("lines").optJSONObject(GizliCrypto.hex(k.pub));
+                    if (line != null && GizliKapi.lineOnion(line).equals(o.optString("onion"))) { kp.getJSONObject("moved").put(GizliCrypto.hex(k.pub), 1); kapiSave(kp); changed = true; }
+                }
+                if (changed) { sysMsg(k, "İç hat kuruldu: bu kişi artık size yalnız kendisine ait yetkili onion'dan ulaşır."); new Thread(this::publishExtras, "gz-kapi").start(); }
                 break;
             }
             case T_FREQ: serveReq(s, new JSONObject(new String(p, StandardCharsets.UTF_8))); break;
