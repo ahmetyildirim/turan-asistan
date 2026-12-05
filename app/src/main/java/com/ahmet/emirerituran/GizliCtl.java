@@ -25,6 +25,8 @@ final class GizliCtl {
     private GizliCtl() {}
 
     static final String OP_CANCEL = "cancel", OP_CORRECT = "correct", OP_ACK = "ack", OP_DRAFT = "draft", OP_DRES = "dres";
+    /** v1.6.0 DOĞRULA (§339): "Bu emri siz mi verdiniz?" sorusu (vq) ve asıl gönderenin yanıtı (vr: yes|no). */
+    static final String OP_VQ = "vq", OP_VR = "vr";
     static final String[] PRIOS = {"FLASH", "IMMEDIATE", "PRIORITY", "ROUTINE"};
     static final int MAX_TEXT = 20000;
 
@@ -89,10 +91,12 @@ final class GizliCtl {
 
     /** Hedef mesajın alıcıdaki bilgisi (yetki kararı için). */
     static final class Target {
-        boolean exists; String from; String kind; boolean cancelled; boolean mine;
+        boolean exists; String from; String kind; boolean cancelled; boolean mine; boolean asked;
         static Target of(boolean exists, String from, String kind, boolean cancelled, boolean mine) {
             Target t = new Target(); t.exists = exists; t.from = from; t.kind = kind; t.cancelled = cancelled; t.mine = mine; return t;
         }
+        /** DOĞRULA yanıtı için: bu mesaj için soru sorulmuş mu. */
+        Target asked(boolean a) { asked = a; return this; }
     }
 
     /**
@@ -143,8 +147,118 @@ final class GizliCtl {
                 String x = c.optString("x", "");
                 if (!(x.equals("rej") || (x.startsWith("pub:") && !prio(x.substring(4)).isEmpty()))) return "sonuç geçersiz";
                 return null;
+            case OP_VQ: {
+                // Soru, kaydı bende olmayan bir ileti için de gelebilir (cihaz ele geçirilmişse kayıt silinmiş olabilir) → varlık şartı yok
+                String tx = c.optString("text", "");
+                if (tx.length() > MAX_TEXT) return "metin geçersiz";
+                return null;
+            }
+            case OP_VR: {
+                if (t == null || !t.exists) return "hedef yok";
+                if (!GizliGroup.idEq(signer, t.from)) return "yalnız asıl gönderen yanıtlar";
+                if (!t.asked) return "soru sorulmamış";
+                String vx = c.optString("x", "");
+                if (!(vx.equals("yes") || vx.equals("no"))) return "yanıt geçersiz";
+                return null;
+            }
             default: return "bilinmeyen işlem";
         }
+    }
+
+    // ---------- tekrar uygulamayı önleme (aynı kontrol yeniden gelirse ikinci kez uygulanmaz) ----------
+    static boolean seen(JSONObject body, String cmid) {
+        JSONArray a = body == null ? null : body.optJSONArray("cmids");
+        if (a == null || cmid == null) return false;
+        for (int i = 0; i < a.length(); i++) if (cmid.equals(a.optString(i))) return true;
+        return false;
+    }
+    static JSONObject markSeen(JSONObject body, String cmid) {
+        try {
+            JSONObject b = body == null ? new JSONObject() : body;
+            JSONArray a = b.optJSONArray("cmids"); if (a == null) a = new JSONArray();
+            a.put(cmid);
+            if (a.length() > 64) { JSONArray n = new JSONArray(); for (int i = a.length() - 64; i < a.length(); i++) n.put(a.get(i)); a = n; }
+            b.put("cmids", a);
+            return b;
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    // ---------- DOĞRULA ----------
+    static JSONObject applyVerifyAsked(JSONObject body, long ts) {
+        try { JSONObject b = new JSONObject(body.toString()); b.put("vq", new JSONObject().put("ts", ts).put("dtg", dtg(ts))); return b; }
+        catch (Exception e) { throw new RuntimeException(e); }
+    }
+    /** Asıl gönderenin yanıtı. HAYIR → DOĞRULANMADI + olası cihaz ele geçirilmesi uyarısı. */
+    static JSONObject applyVerifyAnswer(JSONObject body, boolean yes, long ts) {
+        try {
+            JSONObject b = new JSONObject(body.toString());
+            b.put("verify", new JSONObject().put("ans", yes ? "yes" : "no").put("ts", ts).put("dtg", dtg(ts)));
+            if (!yes) b.put("warn", VERIFY_NO_WARN);
+            return b;
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+    static final String VERIFY_NO_WARN = "DOĞRULANMADI: gönderen bu emri vermediğini bildirdi. Gönderenin cihazı ele geçirilmiş olabilir; bu emre göre hareket etmeyin, başka bir kanaldan teyit edin (§339).";
+    /** Sorulan metin bendeki kayıtla aynı mı (asıl ya da düzeltme geçmişi). 0 kayıt yok, 1 aynı, 2 farklı. */
+    static int verifyMatch(JSONObject myBody, String askedText) {
+        if (myBody == null) return 0;
+        String a = askedText == null ? "" : askedText;
+        if (a.equals(myBody.optString("text"))) return 1;
+        JSONArray h = myBody.optJSONArray("hist");
+        if (h != null) for (int i = 0; i < h.length(); i++) { JSONObject o = h.optJSONObject(i); if (o != null && a.equals(o.optString("text"))) return 1; }
+        return 2;
+    }
+
+    // ---------- ileti imzası (GZMSG1) ve YENİDEN ADRESLE (§340) ----------
+    static byte[] msgToSign(String mid, long ts, String from, String to, boolean nf, String text) {
+        String s = "GZMSG1|" + mid + "|" + ts + "|" + low(from) + "|" + low(to) + "|" + (nf ? 1 : 0) + "|"
+                + GizliCrypto.hex(GizliCrypto.sha256((text == null ? "" : text).getBytes(StandardCharsets.UTF_8)));
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+    private static String low(String s) { return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT); }
+    static String msgSign(byte[] seed, String mid, long ts, String from, String to, boolean nf, String text) {
+        return GizliCrypto.hex(GizliCrypto.sign(seed, msgToSign(mid, ts, from, to, nf, text)));
+    }
+    static boolean msgVerify(String from, String mid, long ts, String to, boolean nf, String text, String sig) {
+        try {
+            if (sig == null || !sig.matches("[0-9a-f]{128}")) return false;
+            byte[] pub = GizliCrypto.parseId(from); if (pub == null) return false;
+            return GizliCrypto.verify(pub, msgToSign(mid, ts, from, to, nf, text), GizliCrypto.unhex(sig));
+        } catch (Exception e) { return false; }
+    }
+    /** İmzalı asıl iletiden yeniden adresleme zarfı (değiştirilmeden). */
+    static JSONObject orig(String from, String to, String mid, long ts, boolean nf, String text, String sig) {
+        try { return new JSONObject().put("from", from).put("to", to).put("mid", mid).put("ts", ts).put("nf", nf).put("text", text).put("sig", sig); }
+        catch (Exception e) { throw new RuntimeException(e); }
+    }
+    /**
+     * Saklanan iletiden yeniden adresleme zarfı. String = neden reddedildiği; JSONObject = zarf.
+     * Kural: yalnız metin; iptal/düzeltilmiş, imzasız ya da YENİDEN ADRESLENEMEZ iletiler yeniden adreslenmez.
+     */
+    static Object fwdFrom(JSONObject body, String kind, int dir, String from, String to, String mid, long ts) {
+        if (body == null || !"t".equals(kind)) return "Yalnız metin iletileri yeniden adreslenir.";
+        if (body.has("cancelled")) return "İptal edilmiş ileti yeniden adreslenemez.";
+        if (body.has("corrected")) return "Düzeltilmiş ileti yeniden adreslenemez (imza yalnız asıl metni kapsar).";
+        if (body.has("fwd")) { JSONObject f = body.optJSONObject("fwd"); String why = fwdCheck(f); return why == null ? f : "Yeniden adreslenemez (" + why + ")."; }
+        if (body.optBoolean("nf")) return "Gönderen bu iletiyi YENİDEN ADRESLENEMEZ olarak işaretledi.";
+        String sig = body.optString("sig", "");
+        if (sig.isEmpty()) return "İletide gönderen imzası yok (1.6.0 öncesi ya da doğrulanamadı); yeniden adreslenemez.";
+        JSONObject o = orig(from, to, mid, ts, false, body.optString("text"), sig);
+        String why = fwdCheck(o);
+        return why == null ? o : "Yeniden adreslenemez (" + why + ").";
+    }
+    /**
+     * Yeniden adreslenmiş iletiyi alıcıda denetler. null = geçerli; aksi halde ret nedeni.
+     * İmza asıl gönderenin anahtarıyla doğrulanır; "YENİDEN ADRESLENEMEZ" (nf) imza kapsamında olduğundan kaldırılamaz.
+     */
+    static String fwdCheck(JSONObject o) {
+        if (o == null) return "zarf yok";
+        String from = o.optString("from"), to = o.optString("to"), mid = o.optString("mid"), text = o.optString("text", null), sig = o.optString("sig");
+        if (!mid.matches("[0-9a-f]{8,40}")) return "kimlik geçersiz";
+        if (text == null || text.length() > MAX_TEXT) return "metin geçersiz";
+        if (!(o.opt("nf") instanceof Boolean)) return "bayrak geçersiz";
+        if (!msgVerify(from, mid, o.optLong("ts"), to, o.optBoolean("nf"), text, sig)) return "imza geçersiz";
+        if (o.optBoolean("nf")) return "YENİDEN ADRESLENEMEZ";
+        return null;
     }
 
     // ---------- gövdeye uygulama (alıcı ve gönderen aynı kuralla) ----------

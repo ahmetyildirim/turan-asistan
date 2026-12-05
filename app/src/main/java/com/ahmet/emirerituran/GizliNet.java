@@ -525,13 +525,19 @@ final class GizliNet {
                 continue;
             }
             if ("t".equals(m.kind)) {
-                s.sendJ(T_MSG, j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl));
+                JSONObject mo = j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl);
+                try {
+                    if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); }
+                    if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd"));
+                } catch (Exception ignored) {}
+                s.sendJ(T_MSG, mo);
                 st().outStatus(cid, m.mid, 1);
             } else if ("f".equals(m.kind)) queueFile(s, m);
         }
         emit("msgs", j("cid", cid));
     }
 
+    private final JSONObject fwdDrops = new JSONObject();
     private final Set<String> sendingFiles = Collections.synchronizedSet(new HashSet<String>());
     private void queueFile(final Session s, final GizliStore.Msg m) {
         final String key = s.k.id + ":" + m.mid;
@@ -570,7 +576,23 @@ final class GizliNet {
             case T_MSG: {
                 JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
                 String mid = o.getString("mid"); String text = o.optString("text"); if (text.length() > 20000) text = text.substring(0, 20000);
-                long id = st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", j("text", text, "sent", o.optLong("ts")));
+                JSONObject body = j("text", text, "sent", o.optLong("ts"));
+                if (o.has("fwd")) {
+                    // v1.6.0 YENİDEN ADRESLE: asıl gönderenin imzası doğrulanmadan gösterilmez; YENİDEN ADRESLENEMEZ işaretliyse reddedilir
+                    JSONObject f = o.optJSONObject("fwd"); String why = GizliCtl.fwdCheck(f);
+                    if (why != null) {
+                        s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2));
+                        if (st().msgByMid(k.id, mid, 0) == null && !GizliCtl.seen(fwdDrops, mid)) { GizliCtl.markSeen(fwdDrops, mid); sysMsg(k, "⚠ Yeniden adreslenmiş ileti reddedildi (" + why + ")."); }
+                        break;
+                    }
+                    body = j("text", f.optString("text"), "sent", o.optLong("ts"), "fwd", f, "fwdBy", GizliCrypto.idOf(k.pub));
+                } else if (o.has("sig")) {
+                    boolean nf = o.optBoolean("nf");
+                    boolean ok = GizliCtl.msgVerify(GizliCrypto.idOf(k.pub), mid, o.optLong("ts"), myId(), nf, text, o.optString("sig"));
+                    if (ok) { body.put("sig", o.optString("sig")); body.put("nf", nf); }
+                    else body.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez.");
+                }
+                long id = st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", body);
                 s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2));
                 if (id > 0) received(k);
                 break;
@@ -665,10 +687,22 @@ final class GizliNet {
     boolean readReceipts() { return Karartma.readReceipts(lvl(), GizliStore.prefs(ctx).getBoolean("readReceipts", true)); }
 
     // ---------- kullanıcı işlemleri ----------
-    long sendText(long cid, String text) {
-        GizliStore.Contact k = st().contact(cid); if (k == null || "blocked".equals(k.state) || text == null || text.trim().isEmpty()) return -1;
-        String mid = GizliCrypto.hex(GizliCrypto.rand(10));
-        long id = st().insertMsg(mid, cid, 1, System.currentTimeMillis(), 0, k.ttl, "t", j("text", text));
+    long sendText(long cid, String text) { return sendText(cid, text, false, null); }
+    /**
+     * v1.6.0: her metin gönderenin kimlik anahtarıyla imzalanır (GZMSG1: mid|ts|gönderen|alıcı|nf|sha256(metin)) — YENİDEN ADRESLE
+     * bu imzayı değiştirmeden taşır. nf = "YENİDEN ADRESLENEMEZ". fwd != null ise yeniden adreslenen asıl ileti (metni onunki).
+     */
+    long sendText(long cid, String text, boolean nf, JSONObject fwd) {
+        GizliStore.Contact k = st().contact(cid); if (k == null || "blocked".equals(k.state)) return -1;
+        if (fwd != null) text = fwd.optString("text");
+        if (text == null || text.trim().isEmpty()) return -1;
+        String mid = GizliCrypto.hex(GizliCrypto.rand(10)); long now = System.currentTimeMillis();
+        JSONObject b = j("text", text);
+        try {
+            if (fwd != null) b.put("fwd", fwd);
+            else { b.put("nf", nf); b.put("sig", GizliCtl.msgSign(st().seed(), mid, now, myId(), GizliCrypto.idOf(k.pub), nf, text)); }
+        } catch (Exception ignored) {}
+        long id = st().insertMsg(mid, cid, 1, now, 0, k.ttl, "t", b);
         kick(cid);
         return id;
     }
@@ -962,13 +996,56 @@ final class GizliNet {
         queueCtl(cid, env, "ANLAŞILDI");
         return j("ok", true, "text", "ANLAŞILDI gönderiliyor.");
     }
+    /** DOĞRULA (§339): gelen emir için asıl gönderene imzalı "Bu emri siz mi verdiniz?" sorusu. */
+    JSONObject verifyAsk(long cid, long id) {
+        GizliStore.Contact k = st().contact(cid); GizliStore.Msg m = st().msg(id);
+        if (k == null || m == null || m.cid != cid || m.dir != 0 || !"t".equals(m.kind)) return j("ok", false, "text", "Yalnız gelen metin mesajı doğrulatılabilir.");
+        if (m.body.has("verify")) return j("ok", false, "text", "Bu mesaj zaten yanıtlandı.");
+        long now = System.currentTimeMillis();
+        JSONObject env = GizliCtl.make(GizliCtl.OP_VQ, GizliCtl.scopeDirect(GizliCrypto.idOf(k.pub)), m.mid, m.body.optString("text"), 0, null, st().seed(), now);
+        st().updateBody(m.id, GizliCtl.applyVerifyAsked(m.body, now));
+        queueCtl(cid, env, "DOĞRULA");
+        return j("ok", true, "text", "Doğrulama sorusu imzalandı; yalnız asıl gönderene Tor üzerinden gider.");
+    }
+    /** Asıl gönderen DOĞRULA sorusunu yanıtlar (EVET / HAYIR). */
+    JSONObject verifyAnswer(long cid, long qid, boolean yes) {
+        GizliStore.Contact k = st().contact(cid); GizliStore.Msg q = st().msg(qid);
+        if (k == null || q == null || q.cid != cid || !"q".equals(q.kind)) return j("ok", false, "text", "Soru bulunamadı.");
+        if (!"pending".equals(q.body.optString("status"))) return j("ok", false, "text", "Soru zaten yanıtlandı.");
+        long now = System.currentTimeMillis();
+        JSONObject env = GizliCtl.make(GizliCtl.OP_VR, GizliCtl.scopeDirect(GizliCrypto.idOf(k.pub)), q.body.optString("target"), null, 0, yes ? "yes" : "no", st().seed(), now);
+        try { q.body.put("status", yes ? "yes" : "no"); q.body.put("answeredAt", now); } catch (Exception ignored) {}
+        st().updateBody(q.id, q.body);
+        queueCtl(cid, env, "DOĞRULA YANITI");
+        return j("ok", true, "text", yes ? "EVET yanıtı imzalandı ve gönderiliyor." : "HAYIR yanıtı gönderiliyor; karşı tarafta mesaj DOĞRULANMADI olarak işaretlenecek. Cihazınızı kontrol edin.");
+    }
+    /** YENİDEN ADRESLE (§340): kaynağın imzalı asıl hâli (değiştirilmeden). Hata metni ya da zarf. */
+    Object fwdSource(String kind, long id) {
+        if ("d".equals(kind)) {
+            GizliStore.Msg m = st().msg(id); if (m == null) return "İleti bulunamadı.";
+            GizliStore.Contact k = st().contact(m.cid); if (k == null) return "Kişi bulunamadı.";
+            return GizliCtl.fwdFrom(m.body, m.kind, m.dir, m.dir == 1 ? myId() : GizliCrypto.idOf(k.pub), m.dir == 1 ? GizliCrypto.idOf(k.pub) : myId(), m.mid, m.dir == 1 ? m.ts : m.body.optLong("sent"));
+        }
+        return groups.fwdSource(id);
+    }
+    JSONObject forward(String srcKind, long srcId, String dstKind, String dst) {
+        Object o = fwdSource(srcKind, srcId);
+        if (o instanceof String) return j("ok", false, "text", (String) o);
+        JSONObject orig = (JSONObject) o;
+        long r;
+        if ("d".equals(dstKind)) { try { r = sendText(Long.parseLong(dst), null, false, orig); } catch (NumberFormatException e) { r = -1; } }
+        else r = groups.sendFwd(dst, orig);
+        return r < 0 ? j("ok", false, "text", "Gönderilemedi.") : j("ok", true, "text", "Yeniden adreslendi: asıl gönderenin imzası, DTG'si ve kimliği değiştirilmeden iletilecek.");
+    }
     /** Gelen imzalı kontrol: doğrula, yetkilendir, uygula (sessizce silmez). */
     void handleCtl(GizliStore.Contact k, JSONObject c) {
-        String me = myId(), peer = GizliCrypto.idOf(k.pub), op = c.optString("op"), target = c.optString("target");
-        boolean ack = GizliCtl.OP_ACK.equals(op);
-        GizliStore.Msg t = st().msgByMid(k.id, target, ack ? 1 : 0);
+        String me = myId(), peer = GizliCrypto.idOf(k.pub), op = c.optString("op"), target = c.optString("target"), cmid = c.optString("cmid");
+        boolean ack = GizliCtl.OP_ACK.equals(op), vq = GizliCtl.OP_VQ.equals(op);
+        if (vq) { if (st().msgByMid(k.id, cmid, 0) != null) return; }   // aynı soru yeniden geldi
+        GizliStore.Msg t = vq ? null : st().msgByMid(k.id, target, ack ? 1 : 0);
+        if (t != null && GizliCtl.seen(t.body, cmid)) return;           // aynı kontrol ikinci kez uygulanmaz (yeniden iletim/tekrar)
         GizliCtl.Target tg = t == null ? GizliCtl.Target.of(false, null, null, false, false)
-                : GizliCtl.Target.of(true, ack ? me : peer, t.kind, t.body.has("cancelled"), ack);
+                : GizliCtl.Target.of(true, ack ? me : peer, t.kind, t.body.has("cancelled"), ack).asked(t.body.has("vq"));
         String why = GizliCtl.authorize(c, peer, me, null, null, true, tg);
         if (why != null) {
             dlog("ctl drop " + why);
@@ -976,6 +1053,20 @@ final class GizliNet {
             return;
         }
         long ts = c.optLong("ts");
+        if (vq) {
+            GizliStore.Msg mine = st().msgByMid(k.id, target, 1);
+            int match = GizliCtl.verifyMatch(mine == null ? null : mine.body, c.optString("text"));
+            st().insertMsg(cmid, k.id, 0, System.currentTimeMillis(), 2, 0, "q", j("text", c.optString("text"), "target", target, "match", match, "status", "pending", "askedAt", ts));
+            notifyUser("Gizli Hat: DOĞRULAMA isteği", false);
+            emit("msgs", j("cid", k.id)); return;
+        }
+        if (GizliCtl.OP_VR.equals(op)) {
+            boolean yes = "yes".equals(c.optString("x"));
+            st().updateBody(t.id, GizliCtl.markSeen(GizliCtl.applyVerifyAnswer(t.body, yes, ts), cmid));
+            if (!yes) { sysMsg(k, "⛔ " + GizliCtl.VERIFY_NO_WARN); notifyUser("Gizli Hat: EMİR DOĞRULANMADI", false); }
+            emit("msgs", j("cid", k.id)); return;
+        }
+        t.body = GizliCtl.markSeen(t.body, cmid);
         if (GizliCtl.OP_CANCEL.equals(op)) {
             JSONObject nb = GizliCtl.applyCancel(t.body, ts, false);
             if ("f".equals(t.kind)) { String f = t.body.optString("file", ""); if (!f.isEmpty()) GizliStore.secureDelete(new File(st().filesDir, f)); nb.remove("file"); }

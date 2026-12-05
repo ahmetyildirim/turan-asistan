@@ -75,7 +75,11 @@ final class GizliGroups {
 
     long sendText(String gid, String text) { return sendText(gid, text, "", null, null); }
     /** v1.6.0: öncelikli duyuru. FLASH komutan dışından doğrudan çıkamaz (-2: Onaya sun). Komutan duyurusu GZANN1 imzalı. */
-    long sendText(String gid, String text, String prio, String drafter, String drafterName) {
+    long sendText(String gid, String text, String prio, String drafter, String drafterName) { return sendText(gid, text, prio, drafter, drafterName, false, null); }
+    /** v1.6.0 YENİDEN ADRESLE: asıl imzalı ileti değiştirilmeden gruba. */
+    long sendFwd(String gid, JSONObject orig) { return orig == null ? -1 : sendText(gid, orig.optString("text"), "", null, null, false, orig); }
+    long sendText(String gid, String text, String prio, String drafter, String drafterName, boolean nf, JSONObject fwd) {
+        if (fwd != null) { text = fwd.optString("text"); prio = ""; drafter = null; }
         if (text == null) return -1; text = text.trim(); if (text.isEmpty()) return -1;
         if (text.length() > 20000) text = text.substring(0, 20000);
         GizliGroup.State s = live(gid); if (s == null || s.key == null) return -1;
@@ -90,10 +94,16 @@ final class GizliGroups {
             if (!prio.isEmpty()) pl.put("prio", prio);
             if (drafter != null && !drafter.isEmpty()) { pl.put("drafter", drafter); if (drafterName != null) pl.put("drafterName", drafterName); }
             if (cmd && (!prio.isEmpty() || (drafter != null && !drafter.isEmpty()))) pl.put("asig", GizliCtl.annSign(st().seed(), s.gid, mid, ts, prio, drafter, text));
+            if (fwd != null) pl.put("fwd", fwd);
+            else { pl.put("nf", nf); pl.put("sig", GizliCtl.msgSign(st().seed(), mid, ts, me(), GizliCtl.scopeGroup(s.gid), nf, text)); }
         } catch (Exception ignored) {}
         JSONObject enc = GizliGroup.encryptBody(s.key, s.gid, s.epoch, mid, pl);
         JSONObject env = envMsg(GizliGroup.OP_MSG, s, mid, enc.optString("body"));
         long id = queue(s, env, "t", GizliGroup.fanoutTo(s, me()), text);
+        if (id > 0) {
+            GizliStore.GMsg g = st().gMsgById(id);
+            if (g != null) { try { g.body.put("sentTs", ts); if (fwd != null) g.body.put("fwd", fwd); else { g.body.put("nf", nf); g.body.put("sig", pl.optString("sig")); } } catch (Exception ignored) {} st().updateGBody(id, g.body); }
+        }
         if (id > 0 && (!prio.isEmpty() || drafter != null)) {
             GizliStore.GMsg g = st().gMsgById(id);
             if (g != null) { try { if (!prio.isEmpty()) g.body.put("prio", prio); if (drafter != null) { g.body.put("drafter", drafter); g.body.put("drafterName", drafterName); } g.body.put("annSigned", cmd); } catch (Exception ignored) {} st().updateGBody(id, g.body); }
@@ -234,6 +244,15 @@ final class GizliGroups {
             if (pt == null) return;
             if (st().gMsg(gid, env.optString("mid"), 0) != null) return;
             pt = GizliCtl.filterAnnouncement(pt, gid, env.optString("mid"), sender, s.creator, GizliCrypto.parseId(s.creator));
+            try {
+                if (pt.has("fwd")) {
+                    String why = GizliCtl.fwdCheck(pt.optJSONObject("fwd"));
+                    if (why != null) { sys(gid, "⚠ " + alias(sender) + " tarafından yeniden adreslenen ileti reddedildi (" + why + ")."); st().insertGMsg(env.optString("mid"), gid, 0, System.currentTimeMillis(), 2, 0, "sys", sender, GizliNet.j("text", "")); return; }
+                    pt.put("text", pt.optJSONObject("fwd").optString("text")); pt.put("fwdBy", sender);
+                } else if (pt.has("sig")) {
+                    if (!GizliCtl.msgVerify(sender, env.optString("mid"), pt.optLong("ts"), GizliCtl.scopeGroup(gid), pt.optBoolean("nf"), pt.optString("text"), pt.optString("sig"))) { pt.remove("sig"); pt.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez."); }
+                }
+            } catch (Exception e) { return; }
             String kind = GizliGroup.OP_VOICE.equals(op) ? "v" : "t";
             st().insertGMsg(env.optString("mid"), gid, 0, pt.optLong("ts", System.currentTimeMillis()), 2, 0, kind, sender, pt);
             boolean vis = gid.equals(visibleGid);
@@ -282,7 +301,9 @@ final class GizliGroups {
 
     // ---------- v1.6.0 grup denetimi: GERİ ÇEK / İPTAL / DÜZELTME / ANLAŞILDI / iki aşamalı yayın ----------
     private void decorate(JSONObject o, JSONObject b, int dir, String gid) throws Exception {
-        for (String k : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "prio", "annSigned", "warn", "status", "origText", "wilco"}) if (b.has(k)) o.put(k, b.get(k));
+        for (String k : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "prio", "annSigned", "warn", "status", "origText", "wilco", "verify", "vq", "nf", "match", "target"}) if (b.has(k)) o.put(k, b.get(k));
+        o.put("signed", b.has("sig") || b.has("fwd"));
+        fwdDecor(o, b);
         if (b.has("drafter")) { String d = b.optString("drafter"); GizliStore.Contact kc = contactOf(d); o.put("drafterName", kc != null && kc.alias != null && !kc.alias.isEmpty() ? kc.alias : (GizliGroup.idEq(d, me()) ? "siz" : b.optString("drafterName", alias(d)))); }
         if (dir == 1) { int[] w = GizliCtl.wilcoCounts(b); o.put("wilcoCur", w[0]).put("wilcoStale", w[1]); }
         if (b.has("ctl")) { GizliStore.GMsg c = st().gMsg(gid, b.optString("ctl"), 1); if (c != null) { JSONObject a = st().ackSummary(gid, c.mid); o.put("ctlDelivered", a.optInt("delivered")).put("ctlN", a.optInt("n")); } }
@@ -382,10 +403,14 @@ final class GizliGroups {
     void handleCtl(GizliStore.Contact k, String gid, JSONObject c, GizliGroup.State s) {
         if (c == null || s == null) return;
         String me = me(), sender = GizliCrypto.idOf(k.pub), op = c.optString("op"), target = c.optString("target");
-        GizliStore.GMsg t = null; String from = null; boolean mine = false;
-        if (GizliCtl.OP_ACK.equals(op) || GizliCtl.OP_DRES.equals(op)) { t = st().gMsg(gid, target, 1); mine = t != null; from = me; }
+        GizliStore.GMsg t = null; String from = null; boolean mine = false; String cmid = c.optString("cmid");
+        boolean vq = GizliCtl.OP_VQ.equals(op);
+        if (vq) { if (st().gMsg(gid, cmid, 0) != null) return; }
+        else if (GizliCtl.OP_ACK.equals(op) || GizliCtl.OP_DRES.equals(op)) { t = st().gMsg(gid, target, 1); mine = t != null; from = me; }
+        else if (GizliCtl.OP_VR.equals(op)) { t = st().gMsg(gid, target, 0); if (t != null) from = t.fromId; }
         else if (!GizliCtl.OP_DRAFT.equals(op)) { t = anyMsg(gid, target); if (t != null) { from = t.dir == 1 ? me : t.fromId; mine = t.dir == 1; } }
-        GizliCtl.Target tg = t == null ? GizliCtl.Target.of(false, null, null, false, false) : GizliCtl.Target.of(true, from, t.kind, t.body.has("cancelled"), mine);
+        if (t != null && GizliCtl.seen(t.body, cmid)) return;
+        GizliCtl.Target tg = t == null ? GizliCtl.Target.of(false, null, null, false, false) : GizliCtl.Target.of(true, from, t.kind, t.body.has("cancelled"), mine).asked(t.body.has("vq"));
         String why = GizliCtl.authorize(c, sender, me, gid, s.creator, s.isLive(sender), tg);
         if (why != null) {
             GizliNet.dlog("gctl drop " + why);
@@ -394,7 +419,21 @@ final class GizliGroups {
         }
         long ts = c.optLong("ts");
         boolean byCmd = GizliGroup.idEq(sender, s.creator) && !GizliGroup.idEq(sender, from);
+        if (t != null) t.body = GizliCtl.markSeen(t.body, cmid);
         switch (op) {
+            case GizliCtl.OP_VQ: {
+                GizliStore.GMsg my = st().gMsg(gid, target, 1);
+                int match = GizliCtl.verifyMatch(my == null ? null : my.body, c.optString("text"));
+                st().insertGMsg(cmid, gid, 0, System.currentTimeMillis(), 2, 0, "q", sender, GizliNet.j("text", c.optString("text"), "target", target, "match", match, "status", "pending", "askedAt", ts));
+                net.notifyUser("Gizli Hat grubu: DOĞRULAMA isteği", false);
+                break;
+            }
+            case GizliCtl.OP_VR: {
+                boolean yes = "yes".equals(c.optString("x"));
+                st().updateGBody(t.id, GizliCtl.applyVerifyAnswer(t.body, yes, ts));
+                if (!yes) { sys(gid, "⛔ " + alias(sender) + ": " + GizliCtl.VERIFY_NO_WARN); net.notifyUser("Gizli Hat grubu: EMİR DOĞRULANMADI", false); }
+                break;
+            }
             case GizliCtl.OP_CANCEL: { JSONObject nb = GizliCtl.applyCancel(t.body, ts, byCmd); nb.remove("audio"); st().updateGBody(t.id, nb); net.notifyUser("Gizli Hat grubu: ileti İPTAL EDİLDİ", false); break; }
             case GizliCtl.OP_CORRECT: st().updateGBody(t.id, GizliCtl.applyCorrect(t.body, c.optString("text"), ts, byCmd)); net.notifyUser("Gizli Hat grubu: ileti DÜZELTİLDİ", false); break;
             case GizliCtl.OP_ACK: st().updateGBody(t.id, GizliCtl.applyPeerWilco(t.body, sender, ts, c.optInt("rev"))); break;
@@ -415,6 +454,41 @@ final class GizliGroups {
         }
         net.emit("gmsgs", GizliNet.j("gid", gid));
         net.emit("groups", null);
+    }
+
+    // ---------- v1.6.0 YENİDEN ADRESLE / DOĞRULA (grup) ----------
+    void fwdDecor(JSONObject o, JSONObject b) throws Exception {
+        JSONObject f = b.optJSONObject("fwd"); if (f == null) return;
+        String from = f.optString("from"), to = f.optString("to");
+        o.put("fwd", new JSONObject().put("from", from).put("fromName", GizliGroup.idEq(from, me()) ? "siz" : alias(from)).put("dtg", GizliCtl.dtg(f.optLong("ts")))
+                .put("to", to.startsWith("g:") ? "grup" : (GizliGroup.idEq(to, me()) ? "siz" : alias(to))).put("by", b.has("fwdBy") ? alias(b.optString("fwdBy")) : "siz").put("verified", GizliCtl.fwdCheck(f) == null));
+    }
+    Object fwdSource(long id) {
+        GizliStore.GMsg m = st().gMsgById(id); if (m == null) return "İleti bulunamadı.";
+        return GizliCtl.fwdFrom(m.body, m.kind, m.dir, m.dir == 1 ? me() : m.fromId, GizliCtl.scopeGroup(m.gid), m.mid, m.dir == 1 ? m.body.optLong("sentTs", m.ts) : m.body.optLong("ts"));
+    }
+    JSONObject verifyAsk(String gid, long id) {
+        GizliGroup.State s = live(gid); GizliStore.GMsg m = st().gMsgById(id);
+        if (s == null || m == null || !gid.equals(m.gid) || m.dir != 0 || !"t".equals(m.kind)) return GizliNet.j("ok", false, "text", "Yalnız gelen metin iletisi doğrulatılabilir.");
+        if (m.body.has("verify")) return GizliNet.j("ok", false, "text", "Bu ileti zaten yanıtlandı.");
+        long now = System.currentTimeMillis();
+        JSONObject c = GizliCtl.make(GizliCtl.OP_VQ, GizliCtl.scopeGroup(gid), m.mid, m.body.optString("text"), 0, null, st().seed(), now);
+        st().updateGBody(m.id, GizliCtl.applyVerifyAsked(m.body, now));
+        List<String> to = new ArrayList<>(); to.add(m.fromId);
+        queueCtl(s, c, to, "DOĞRULA");
+        return GizliNet.j("ok", true, "text", "Doğrulama sorusu imzalandı; yalnız asıl gönderene gider.");
+    }
+    JSONObject verifyAnswer(String gid, long qid, boolean yes) {
+        GizliGroup.State s = live(gid); GizliStore.GMsg q = st().gMsgById(qid);
+        if (s == null || q == null || !gid.equals(q.gid) || !"q".equals(q.kind)) return GizliNet.j("ok", false, "text", "Soru bulunamadı.");
+        if (!"pending".equals(q.body.optString("status"))) return GizliNet.j("ok", false, "text", "Soru zaten yanıtlandı.");
+        long now = System.currentTimeMillis();
+        JSONObject c = GizliCtl.make(GizliCtl.OP_VR, GizliCtl.scopeGroup(gid), q.body.optString("target"), null, 0, yes ? "yes" : "no", st().seed(), now);
+        try { q.body.put("status", yes ? "yes" : "no"); } catch (Exception ignored) {}
+        st().updateGBody(q.id, q.body);
+        List<String> to = new ArrayList<>(); to.add(q.fromId);
+        queueCtl(s, c, to, "DOĞRULA YANITI");
+        return GizliNet.j("ok", true, "text", yes ? "EVET yanıtı gönderiliyor." : "HAYIR yanıtı gönderiliyor; cihazınızı kontrol edin.");
     }
 
     // ---------- iç ----------
@@ -506,7 +580,7 @@ final class GizliGroups {
         GizliStore.Contact k = contactOf(id);
         return k != null ? GizliCrypto.idOf(k.pub) : id;
     }
-    private String alias(String id) {
+    String alias(String id) {
         GizliStore.Contact k = contactOf(id);
         if (k != null && k.alias != null && !k.alias.isEmpty()) return k.alias;
         if (id == null) return "üye";

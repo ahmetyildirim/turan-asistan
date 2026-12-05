@@ -323,6 +323,7 @@
       } else body = (S.gid && m.dir !== 1 && m.from ? '<div class="small muted">' + esc(m.from.slice(0, 10)) + '…</div>' : '') + (m.voice ? '🎙 ' : '') + esc(m.text);
       if (m.kind === 'r') { d.className += ' recalled'; body = '<div class="stamp rc">↩︎ Geri çekildi</div><div class="small muted">Bu mesaj telefonunuzdan hiç çıkmadı.</div>'; }
       if (m.kind === 'd') body = draftHtml(m);
+      if (m.kind === 'q') body = qHtml(m);
       body = ctlDecor(m, body);
       var stx = '';
       if (m.dir === 1) {
@@ -336,6 +337,7 @@
       d.addEventListener('touchend', function () { clearTimeout(lp); }); d.addEventListener('touchmove', function () { clearTimeout(lp); }, { passive: true });
       box.appendChild(d);
       if (m.kind === 'd') wireDraft(d, m);
+      if (m.kind === 'q') wireQ(d, m);
       if (m.corrected) { var hl = d.querySelector('.histLink'); if (hl) hl.onclick = function (e) { e.stopPropagation(); showHist(m); }; }
       var rb = d.querySelector('.reackBtn'); if (rb) rb.onclick = function (e) { e.stopPropagation(); doAct(m, 'wilco'); };
     });
@@ -355,7 +357,12 @@
   function prioBadge(p) { return p ? '<span class="prio p' + esc(p) + '">' + esc(PRIO_TR[p] || p) + '</span> ' : ''; }
   function ctlDecor(m, body) {
     var h = '';
-    if (m.kind === 'd') return body;   // taslak kartı kendi önceliğini/hazırlayanını gösterir
+    if (m.kind === 'd' || m.kind === 'q') return body;   // kartlar kendi bilgisini gösterir
+    if (m.fwd) body = '<div class="fwd"><div class="b small">↪ YENİDEN ADRESLENDİ</div><div class="small">İLK GÖNDEREN: <b>' + esc(m.fwd.fromName) + '</b> · ' + esc(m.fwd.dtg) + '</div><div class="small muted">Asıl alıcı: ' + esc(m.fwd.to) + '</div><div class="small">YENİDEN ADRESLEYEN: <b>' + esc(m.fwd.by) + '</b></div>' +
+      (m.fwd.verified ? '<div class="small ok">✔ asıl gönderenin imzası doğrulandı</div>' : '<div class="small warnTxt">⚠ imza doğrulanamadı</div>') + '</div>' + body;
+    if (m.nf) body += '<div class="small muted">🔒 YENİDEN ADRESLENEMEZ</div>';
+    if (m.verify) body += m.verify.ans === 'yes' ? '<div class="small ok">✔ GÖNDEREN DOĞRULADI · ' + esc(m.verify.dtg || '') + '</div>' : '<div class="stamp cx">⛔ DOĞRULANMADI · ' + esc(m.verify.dtg || '') + '</div>';
+    else if (m.vq) body += '<div class="small muted">🔐 Doğrulama soruldu (' + esc(m.vq.dtg || '') + ') — yanıt bekleniyor</div>';
     if (m.prio) h += '<div>' + prioBadge(m.prio) + (m.annSigned ? '<span class="small ok" title="Komutan imzası doğrulandı">✔ komutan imzalı</span>' : '') + '</div>';
     if (m.warn) h += '<div class="stamp warn">⚠️ ' + esc(m.warn) + '</div>';
     if (m.cancelled) {
@@ -379,9 +386,30 @@
       h += '<select class="dPrio">' + PRIOS.map(function (x) { return '<option value="' + x + '"' + (x === p ? ' selected' : '') + '>' + PRIO_TR[x] + '</option>'; }).join('') + '</select>' +
         '<div class="row"><button class="primary dPub">YAYINLA</button><button class="dangerBtn dRej">REDDET</button></div>';
     } else if (s === 'pending') h += '<div class="small">⏳ Komutan onayı bekleniyor (Yayın Subayı)</div>';
-    else if (s.indexOf('pub') === 0) h += '<div class="small ok">✔ Yayınlandı' + (s.length > 4 ? ' — ' + esc(PRIO_TR[s.slice(4)] || s.slice(4)) : '') + '</div>';
-    else if (s === 'rej') h += '<div class="small warnTxt">✖ Komutan reddetti</div>';
+    else if (s.indexOf('pub') === 0) { var pp = s.indexOf('pub:') === 0 ? s.slice(4) : (m.prio || ''); h += '<div class="small ok">✔ Yayınlandı' + (pp ? ' — ' + esc(PRIO_TR[pp] || pp) : '') + '</div>'; }
+    else if (s === 'rej' || s === 'rejected') h += '<div class="small warnTxt">✖ Komutan reddetti</div>';
     return h + '</div>';
+  }
+  function qHtml(m) {
+    var mt = m.match === 1 ? '✔ Kayıtta: bu metni siz gönderdiniz.' : m.match === 2 ? '⚠ Kayıtta FARKLI bir metin var.' : '⚠ Kayıtta böyle bir ileti yok.';
+    var h = '<div class="draft vq"><div class="b">🔐 DOĞRULAMA İSTEĞİ</div><div class="small">“Bu emri siz mi verdiniz?”</div><div class="dtx">' + esc(m.text) + '</div><div class="small">' + mt + '</div>';
+    var st = m.status || 'pending';
+    if (st === 'pending' && m.dir !== 1) h += '<div class="row"><button class="primary qYes">EVET, BEN VERDİM</button><button class="dangerBtn qNo">HAYIR, BEN VERMEDİM</button></div>';
+    else h += '<div class="small ' + (st === 'no' ? 'warnTxt' : 'ok') + '">' + (st === 'yes' ? '✔ EVET yanıtı verildi' : st === 'no' ? '⛔ HAYIR yanıtı verildi' : '') + '</div>';
+    return h + '</div>';
+  }
+  function wireQ(d, m) {
+    var y = d.querySelector('.qYes'), n = d.querySelector('.qNo');
+    if (y) y.onclick = function (e) { e.stopPropagation(); doAct(m, 'vyes'); };
+    if (n) n.onclick = function (e) { e.stopPropagation(); if (confirm('HAYIR: karşı tarafta ileti DOĞRULANMADI olarak işaretlenir ve cihazınızın ele geçirilmiş olabileceği uyarısı gösterilir. Devam edilsin mi?')) doAct(m, 'vno'); };
+  }
+  function fwdTo(m) {
+    var items = [], src = S.gid ? 'g' : 'd';
+    J(G.contacts(), []).filter(function (c) { return c.state === 'ok' && !(src === 'd' && c.cid === S.cur); }).forEach(function (c) { items.push({ label: '👤 ' + c.name, fn: function () { var r = J(G.forward(src, m.id, 'd', String(c.cid)), {}); toast(r.text || r.error || '', 4500); } }); });
+    J(G.groups ? G.groups() : '[]', []).filter(function (g) { return g.state === 'ok' && !(src === 'g' && g.gid === S.gid); }).forEach(function (g) { items.push({ label: '👥 ' + g.name, fn: function () { var r = J(G.forward(src, m.id, 'g', g.gid), {}); toast(r.text || r.error || '', 4500); } }); });
+    if (!items.length) { toast('Yeniden adreslenecek başka kişi ya da grup yok.'); return; }
+    items.unshift({ html: '<p class="small muted">İleti değiştirilmeden, asıl gönderenin imzası, DTG’si ve kimliğiyle iletilir. Alıcı imzayı doğrular.</p>' });
+    items.push({ label: 'Vazgeç' }); sheet('YENİDEN ADRESLE', items);
   }
   function wireDraft(d, m) {
     var pub = d.querySelector('.dPub'), rej = d.querySelector('.dRej'), sel = d.querySelector('.dPrio');
@@ -404,12 +432,14 @@
   function askCancel(m) { if (confirm('İPTAL: mesaj karşı tarafta "İPTAL EDİLDİ" mührü ve tarih-saat grubuyla işaretlenir; içeriği kaldırılır. Sessiz silme yapılmaz.\n\n' + SHOT_NOTE + '\n\nDevam edilsin mi?')) doAct(m, 'cancel'); }
   function askCorrect(m) { prompt2('DÜZELTME — yeni metin', 'Düzeltilmiş metin', m.text, 'Düzelt ve imzala', function (v) { if (v && v.trim()) doAct(m, 'correct', v.trim()); }, true); }
   function msgMenu(m) {
-    var items = [], cmd = isCmd(), mine = m.dir === 1, live = !m.cancelled && m.kind !== 'r' && m.kind !== 'd' && m.kind !== 'sys';
+    var items = [], cmd = isCmd(), mine = m.dir === 1, live = !m.cancelled && m.kind !== 'r' && m.kind !== 'd' && m.kind !== 'q' && m.kind !== 'sys';
     if (m.kind !== 'f' && m.kind !== 'r' && !m.cancelled) items.push({ label: '📋 Metni kopyala (60 sn sonra panodan silinir)', fn: function () { G.copyText(m.text); toast('Kopyalandı.'); } });
     if (mine && live && m.st === 0) items.push({ label: '↩︎ GERİ ÇEK (henüz gönderilmedi)', cls: 'primary', fn: function () { doAct(m, 'recall'); } });
     if (live && (mine || cmd) && (m.kind === 't' || m.kind === 'f' || m.kind === 'v' || m.voice)) items.push({ label: '⛔ İPTAL' + (!mine ? ' (komutan)' : ''), fn: function () { askCancel(m); } });
     if (live && (mine || cmd) && (m.kind === 't' || (!m.kind && !m.voice))) items.push({ label: '✏️ DÜZELTME' + (!mine ? ' (komutan)' : ''), fn: function () { askCorrect(m); } });
     if (!mine && live) items.push({ label: m.reack ? '✔ ANLAŞILDI (yeniden teyit)' : m.wilco ? '✔ ANLAŞILDI (verildi)' : '✔ ANLAŞILDI', fn: function () { if (m.wilco && !m.reack) { toast('Zaten teyit edildi.'); return; } doAct(m, 'wilco'); } });
+    if (!mine && live && m.kind === 't' && !m.verify) items.push({ label: m.vq ? '🔐 DOĞRULA (soruldu, tekrar sor)' : '🔐 DOĞRULA — “Bu emri siz mi verdiniz?”', fn: function () { doAct(m, 'verify'); } });
+    if (live && m.kind === 't' && m.signed && !m.corrected && !m.nf && G.forward) items.push({ label: '↪ YENİDEN ADRESLE', fn: function () { fwdTo(m); } });
     if (m.corrected) items.push({ label: '🕘 Düzeltme geçmişi', fn: function () { showHist(m); } });
     items.push({ label: '🗑 Bu telefondan sil', fn: function () { if (S.gid) { G.groupMsgAction(S.gid, m.id, 'delete', ''); loadChat(false); } else G.contactAction(S.cur, 'delmsg', String(m.id)); } });
     items.push({ label: 'Vazgeç' });
@@ -426,12 +456,13 @@
     if (n === '/geri çek' || n === '/gericek') { m = lastMine(); if (!m) toast('Geri çekilecek mesaj yok.'); else doAct(m, 'recall'); return true; }
     if (n === '/iptal') { m = lastMine(); if (!m) toast('İptal edilecek mesaj yok.'); else askCancel(m); return true; }
     if (n.indexOf('/düzelt') === 0 || n.indexOf('/duzelt') === 0) { m = lastMine(); var nt = t.replace(/^\s*\/\S+\s*/, ''); if (!m) toast('Düzeltilecek mesaj yok.'); else if (!nt.trim()) askCorrect(m); else doAct(m, 'correct', nt.trim()); return true; }
+    if (n === '/doğrula' || n === '/dogrula') { m = lastTheirs(); if (!m) toast('Doğrulatılacak mesaj yok.'); else doAct(m, 'verify'); return true; }
     if (n === '/anlaşıldı' || n === '/anlasildi') { m = lastTheirs(); if (!m) toast('Teyit edilecek mesaj yok.'); else doAct(m, 'wilco'); return true; }
     var om = /^\/(onaya sun|onayasun)\s*(flash|immediate|priority|routine)?\s*([\s\S]*)$/i.exec(t.trim().replace(/^\/onaya\s+sun/i, '/onaya sun'));
     if (om) { submitDraftUi(om[3], (om[2] || 'ROUTINE').toUpperCase()); return true; }
     var pm = /^\/(flash|immediate|priority|routine)\s+([\s\S]+)$/i.exec(t.trim());
     if (pm) { sendPrio(pm[2], pm[1].toUpperCase()); return true; }
-    if (n === '/yardım' || n === '/yardim') { toast('/geri çek · /iptal · /düzelt <metin> · /anlaşıldı · /onaya sun [FLASH] <metin> · /flash <metin>', 7000); return true; }
+    if (n === '/yardım' || n === '/yardim') { toast('/geri çek · /iptal · /düzelt <metin> · /anlaşıldı · /doğrula · /onaya sun [FLASH] <metin> · /flash <metin>', 7000); return true; }
     return false;
   }
   function submitDraftUi(text, prio) {
@@ -466,13 +497,15 @@
   }
   function send() {
     var t = $('msgInput').value; if (!t.trim()) return;
-    if (slash(t)) { if (/^\s*\/(geri|iptal|düzelt|duzelt|anla)/i.test(t)) { $('msgInput').value = ''; autosize(); } return; }
-    if (S.gid) { if (G.sendGroup(S.gid, t) < 0) { toast('Gönderilemedi. Grup kapalı olabilir.'); return; } }
-    else if (G.send(S.cur, t) < 0) { toast('Gönderilemedi.'); return; }
+    if (slash(t)) { if (/^\s*\/(geri|iptal|düzelt|duzelt|anla|doğrula|dogrula)/i.test(t)) { $('msgInput').value = ''; autosize(); } return; }
+    if (S.gid) { if ((G.sendGroupEx ? G.sendGroupEx(S.gid, t, '', !!S.nf) : G.sendGroup(S.gid, t)) < 0) { toast('Gönderilemedi. Grup kapalı olabilir.'); return; } }
+    else if ((G.sendEx ? G.sendEx(S.cur, t, !!S.nf) : G.send(S.cur, t)) < 0) { toast('Gönderilemedi.'); return; }
     $('msgInput').value = ''; autosize(); loadChat(true);
   }
   $('sendBtn').onclick = send;
   if ($('prioBtn')) $('prioBtn').onclick = composeMenu;
+  function renderNf() { var b = $('nfBtn'); if (!b) return; b.classList.toggle('on', !!S.nf); b.title = S.nf ? 'YENİDEN ADRESLENEMEZ: açık' : 'YENİDEN ADRESLENEMEZ: kapalı'; }
+  if ($('nfBtn')) $('nfBtn').onclick = function () { S.nf = !S.nf; renderNf(); toast(S.nf ? '🔒 Sonraki mesajlar YENİDEN ADRESLENEMEZ işaretli gider (imza kapsamında; alıcı yine de ekran görüntüsü alabilir).' : 'YENİDEN ADRESLENEMEZ kapalı.', 4500); };
   function autosize() { var t = $('msgInput'); t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
   $('msgInput').addEventListener('input', autosize);
   window.__gzFileQueued = function (note) { toast(note, 4500); loadChat(true); };

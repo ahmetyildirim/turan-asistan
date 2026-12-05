@@ -234,7 +234,9 @@ public class GizliActivity extends Activity {
                 if ("c".equals(m.kind)) continue;   // v1.6.0: imzalı denetim iletileri balon değildir
                 JSONObject o = GizliNet.j("id", m.id, "dir", m.dir, "ts", m.ts, "st", m.st, "kind", m.kind, "ttl", m.ttl, "exp", m.exp);
                 try {
-                    for (String key : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "origText", "wilco"}) if (m.body.has(key)) o.put(key, m.body.get(key));
+                    for (String key : new String[]{"cancelled", "corrected", "hist", "reack", "recalled", "origText", "wilco", "verify", "vq", "nf", "warn", "match", "status", "target"}) if (m.body.has(key)) o.put(key, m.body.get(key));
+                    o.put("signed", m.body.has("sig") || m.body.has("fwd"));
+                    net().groups.fwdDecor(o, m.body);
                     if (m.dir == 1) { int[] w = GizliCtl.wilcoCounts(m.body); o.put("wilcoCur", w[0]).put("wilcoStale", w[1]); }
                     if (m.body.has("ctl")) { GizliStore.Msg c = st().msgByMid(cid, m.body.optString("ctl"), 1); if (c != null) o.put("ctlSt", c.st); }
                     if ("f".equals(m.kind)) { o.put("name", m.body.optString("name")); o.put("mime", m.body.optString("mime")); o.put("size", m.body.optLong("size")); if (m.body.has("thumb")) o.put("thumb", m.body.optString("thumb")); }
@@ -253,6 +255,9 @@ public class GizliActivity extends Activity {
                 case "cancel": return net().cancelMsg(cid, id).toString();
                 case "correct": return net().correctMsg(cid, id, arg).toString();
                 case "wilco": return net().wilco(cid, id).toString();
+                case "verify": return net().verifyAsk(cid, id).toString();
+                case "vyes": return net().verifyAnswer(cid, id, true).toString();
+                case "vno": return net().verifyAnswer(cid, id, false).toString();
                 default: return err("Bilinmeyen işlem");
             }
         }
@@ -264,12 +269,20 @@ public class GizliActivity extends Activity {
                 case "cancel": return g.cancel(gid, id).toString();
                 case "correct": return g.correct(gid, id, arg).toString();
                 case "wilco": return g.wilco(gid, id).toString();
+                case "verify": return g.verifyAsk(gid, id).toString();
+                case "vyes": return g.verifyAnswer(gid, id, true).toString();
+                case "vno": return g.verifyAnswer(gid, id, false).toString();
                 case "publish": return g.publishDraft(gid, id, arg).toString();
                 case "reject": return g.rejectDraft(gid, id).toString();
                 case "delete": st().deleteGMsg(id); net().emit("gmsgs", GizliNet.j("gid", gid)); return "{\"ok\":true}";
                 default: return err("Bilinmeyen işlem");
             }
         }
+        /** v1.6.0: nf = YENİDEN ADRESLENEMEZ. */
+        @JavascriptInterface public long sendEx(long cid, String text, boolean nf) { return allowed() ? net().sendText(cid, text, nf, null) : -1; }
+        @JavascriptInterface public long sendGroupEx(String gid, String text, String prio, boolean nf) { return allowed() ? net().groups.sendText(gid, text, prio, null, null, nf, null) : -1; }
+        /** YENİDEN ADRESLE (§340): kaynak "d"/"g" ileti → hedef "d" (kişi cid) / "g" (grup gid). */
+        @JavascriptInterface public String forward(String srcKind, long srcId, String dstKind, String dst) { return allowed() ? net().forward(srcKind, srcId, dstKind, dst).toString() : err("Kilitli"); }
         /** Öncelikli duyuru (-2: FLASH yalnız komutan onayıyla → Onaya sun). */
         @JavascriptInterface public long sendGroupPrio(String gid, String text, String prio) { return allowed() ? net().groups.sendText(gid, text, prio, null, null) : -1; }
         @JavascriptInterface public String submitDraft(String gid, String text, String prio) { return allowed() ? net().groups.submitDraft(gid, text, prio).toString() : err("Kilitli"); }

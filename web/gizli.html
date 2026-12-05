@@ -87,6 +87,7 @@
     <div id="msgList" class="msgs"></div>
     <div class="composer">
       <button class="ib" data-act="attach" aria-label="Dosya ekle">📎</button>
+      <button id="nfBtn" class="ib" aria-label="YENİDEN ADRESLENEMEZ" title="YENİDEN ADRESLENEMEZ: kapalı">🔒</button>
       <button id="prioBtn" class="ib hidden" aria-label="Duyuru önceliği / Onaya sun" title="Duyuru: öncelik / Onaya sun">📣</button>
       <textarea id="msgInput" rows="1" placeholder="Mesaj yazın…" autocomplete="off" autocorrect="on"></textarea>
       <button id="sendBtn" class="send" aria-label="Gönder">➤</button>
@@ -151,7 +152,13 @@
       </ul>
       <h3>İki aşamalı yayın: Hazırlayan / Yayın Subayı (§302/304)</h3>
       <p>Grupta 📣 düğmesi: üye taslağı <b>Onaya sun</b>ar; taslak şifreli olarak yalnız komutana gider. Komutan bekleyen kartta önceliği (FLASH / IMMEDIATE / PRIORITY / ROUTINE) seçip <b>YAYINLA</b>r ya da <b>REDDET</b>ir. Yayın komutanın imzasıyla, “Hazırlayan: ad” alt satırıyla çıkar. Komutan dışındakiler FLASH duyuruyu doğrudan gönderemez; komutan imzası olmayan FLASH alıcıda düşürülür. Bulut yoktur.</p>
-      <p>Yazı komutları (mesaj kutusuna): <code>/geri çek</code>, <code>/iptal</code>, <code>/düzelt yeni metin</code>, <code>/anlaşıldı</code>, <code>/onaya sun FLASH metin</code>, <code>/flash metin</code> (yalnız komutan), <code>/yardım</code>. Sesle (Turan ana ekranı): “geri çek”.</p>
+      <p>Yazı komutları (mesaj kutusuna): <code>/geri çek</code>, <code>/iptal</code>, <code>/düzelt yeni metin</code>, <code>/anlaşıldı</code>, <code>/doğrula</code>, <code>/onaya sun FLASH metin</code>, <code>/flash metin</code> (yalnız komutan), <code>/yardım</code>. Sesle (Turan ana ekranı): “geri çek”.</p>
+      <h3>DOĞRULA ve YENİDEN ADRESLE (v1.6.0)</h3>
+      <ul>
+        <li><b>DOĞRULA</b> (§339): şüpheli bir emre uzun basın → DOĞRULA. Asıl gönderene imzalı “Bu emri siz mi verdiniz?” sorusu gider; gönderen kendi kaydını görüp EVET ya da HAYIR der. HAYIR gelirse ileti <b>DOĞRULANMADI</b> olarak işaretlenir ve gönderenin cihazının ele geçirilmiş olabileceği uyarısı çıkar.</li>
+        <li><b>YENİDEN ADRESLE</b> (§340): imzalı bir metni başka kişiye ya da gruba <b>değiştirmeden</b> iletir; alıcı İLK GÖNDEREN, DTG ve YENİDEN ADRESLEYEN bilgisini görür ve asıl imzayı kendi cihazında doğrular. İptal/düzeltilmiş ve 1.6.0 öncesi (imzasız) iletiler yeniden adreslenmez.</li>
+        <li>🔒 düğmesi: sonraki mesajlar <b>YENİDEN ADRESLENEMEZ</b> işaretiyle gider; bu işaret imzanın içindedir, kaldırılırsa imza bozulur ve alıcı reddeder. Ancak alıcının metni elle kopyalamasını ya da ekran görüntüsü almasını engellemez.</li>
+      </ul>
       <h3>Nasıl bağlanırım?</h3>
       <ol>
         <li>Her iki kişi de Gizli Hat'ta kimliğini oluşturur ve <b>Çevrimiçi ol</b>'a basar (Tor'a bağlanmak ilk seferde 10–60 sn sürer).</li>

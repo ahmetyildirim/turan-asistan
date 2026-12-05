@@ -111,3 +111,6 @@ body.blackout #torCard{border-color:#cfd6d0}
 .draft select{width:100%;margin:4px 0}
 .draft .row button{flex:1;margin:2px}
 .hist{border-left:3px solid #555;padding:4px 8px;margin:6px 0;white-space:pre-wrap}.hist.cur{border-color:#6fd38b}
+.fwd{border-left:3px solid #5d8aa8;padding:2px 6px;margin-bottom:4px;background:rgba(93,138,168,.10)}
+.draft.vq{border-color:#5d8aa8;background:rgba(93,138,168,.10)}
+#nfBtn{opacity:.45}#nfBtn.on{opacity:1;color:#f0b04a}
