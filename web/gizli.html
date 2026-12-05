@@ -159,6 +159,8 @@
         <li><b>YENİDEN ADRESLE</b> (§340): imzalı bir metni başka kişiye ya da gruba <b>değiştirmeden</b> iletir; alıcı İLK GÖNDEREN, DTG ve YENİDEN ADRESLEYEN bilgisini görür ve asıl imzayı kendi cihazında doğrular. İptal/düzeltilmiş ve 1.6.0 öncesi (imzasız) iletiler yeniden adreslenmez.</li>
         <li>🔒 düğmesi: sonraki mesajlar <b>YENİDEN ADRESLENEMEZ</b> işaretiyle gider; bu işaret imzanın içindedir, kaldırılırsa imza bozulur ve alıcı reddeder. Ancak alıcının metni elle kopyalamasını ya da ekran görüntüsü almasını engellemez.</li>
       </ul>
+      <h3>TEKRAR İSTE (v1.6.0)</h3>
+      <p>Dosya ve sesli notlar 32 KB'lık parçalar hâlinde gelir; her parçanın özeti gönderenin başlığıyla karşılaştırılır. Bağlantı koparsa ya da bir parça bozuk gelirse yalnız eksik/bozuk parçalar Tor üzerinden yeniden istenir (otomatik 3 tur, sonra <b>↻ TEKRAR İSTE</b> düğmesi). Yarım parçalar telefonda şifreli durur; tamamlanınca tüm dosyanın özeti doğrulanır. Karşı taraf 1.6.0 öncesiyse eski yöntem (baştan gönderme) kullanılır.</p>
       <h3>Nasıl bağlanırım?</h3>
       <ol>
         <li>Her iki kişi de Gizli Hat'ta kimliğini oluşturur ve <b>Çevrimiçi ol</b>'a basar (Tor'a bağlanmak ilk seferde 10–60 sn sürer).</li>

@@ -324,6 +324,12 @@
       if (m.kind === 'r') { d.className += ' recalled'; body = '<div class="stamp rc">↩︎ Geri çekildi</div><div class="small muted">Bu mesaj telefonunuzdan hiç çıkmadı.</div>'; }
       if (m.kind === 'd') body = draftHtml(m);
       if (m.kind === 'q') body = qHtml(m);
+      if (m.kind === 'p') {
+        var st2 = m.status || 'receiving', hv = m.have || 0, nn = m.n || 1;
+        body = (m.thumb ? '<img src="' + m.thumb + '" alt="">' : '') + '<div>📎 ' + esc(m.name) + ' · ' + size(m.size || 0) + '</div>' +
+          '<div class="prog">' + (st2 === 'missing' ? '⚠ Eksik: ' + (nn - hv) + ' parça (' + hv + '/' + nn + ')' + (m.bad ? ' · bozuk gelen: ' + m.bad : '') : st2 === 'corrupt' ? '⚠ Dosya özeti tutmadı; parçalar silindi' : 'alınıyor ' + hv + '/' + nn + ' parça') + '</div>' +
+          (m.cancelled ? '' : '<button class="rrBtn">↻ TEKRAR İSTE</button>');
+      }
       body = ctlDecor(m, body);
       var stx = '';
       if (m.dir === 1) {
@@ -338,6 +344,7 @@
       box.appendChild(d);
       if (m.kind === 'd') wireDraft(d, m);
       if (m.kind === 'q') wireQ(d, m);
+      var rr = d.querySelector('.rrBtn'); if (rr) rr.onclick = function (e) { e.stopPropagation(); var r = J(G.msgAction(S.cur, m.id, 'rerequest', ''), {}); toast(r.text || r.error || '', 4000); loadChat(false); };
       if (m.corrected) { var hl = d.querySelector('.histLink'); if (hl) hl.onclick = function (e) { e.stopPropagation(); showHist(m); }; }
       var rb = d.querySelector('.reackBtn'); if (rb) rb.onclick = function (e) { e.stopPropagation(); doAct(m, 'wilco'); };
     });
@@ -357,7 +364,8 @@
   function prioBadge(p) { return p ? '<span class="prio p' + esc(p) + '">' + esc(PRIO_TR[p] || p) + '</span> ' : ''; }
   function ctlDecor(m, body) {
     var h = '';
-    if (m.kind === 'd' || m.kind === 'q') return body;   // kartlar kendi bilgisini gösterir
+    if (m.kind === 'd' || m.kind === 'q') return body;
+    if (m.kind === 'p' && m.cancelled) return '<div class="stamp cx">İPTAL EDİLDİ — ' + esc(m.cancelled.dtg || '') + '</div><div class="small muted">Gönderen dosyayı iptal etti; alınan parçalar silindi.</div>';   // kartlar kendi bilgisini gösterir
     if (m.fwd) body = '<div class="fwd"><div class="b small">↪ YENİDEN ADRESLENDİ</div><div class="small">İLK GÖNDEREN: <b>' + esc(m.fwd.fromName) + '</b> · ' + esc(m.fwd.dtg) + '</div><div class="small muted">Asıl alıcı: ' + esc(m.fwd.to) + '</div><div class="small">YENİDEN ADRESLEYEN: <b>' + esc(m.fwd.by) + '</b></div>' +
       (m.fwd.verified ? '<div class="small ok">✔ asıl gönderenin imzası doğrulandı</div>' : '<div class="small warnTxt">⚠ imza doğrulanamadı</div>') + '</div>' + body;
     if (m.nf) body += '<div class="small muted">🔒 YENİDEN ADRESLENEMEZ</div>';

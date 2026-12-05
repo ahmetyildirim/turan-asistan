@@ -291,6 +291,7 @@ final class GizliStore extends SQLiteOpenHelper {
     }
     private void deleteFileOf(Msg m) {
         String f = m.body.optString("file", ""); if (!f.isEmpty()) secureDelete(new File(filesDir, f));
+        deleteParts(m.body);
     }
     static void secureDelete(File f) {
         if (f == null || !f.exists()) return;
@@ -569,6 +570,20 @@ final class GizliStore extends SQLiteOpenHelper {
 
 
     // ---------- v1.6.0 GERİ ÇEK / İPTAL / DÜZELTME / taslak ----------
+    /** v1.6.0 TEKRAR İSTE: yarım dosyanın parça klasörü (yalnız "part-<cid>-<mid>" biçimi kabul edilir). */
+    void deleteParts(JSONObject body) {
+        String d = body == null ? "" : body.optString("parts", "");
+        if (d.matches("part-\\d+-[0-9a-f]{8,40}")) deleteTree(new File(filesDir, d));
+    }
+    synchronized List<Msg> partialsIn(long cid) {
+        List<Msg> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND dir=0 AND kind='p' ORDER BY id", new String[]{String.valueOf(cid)})) { while (c.moveToNext()) out.add(row(c)); }
+        return out;
+    }
+    synchronized void completeFile(long id, JSONObject body) {
+        ContentValues cv = new ContentValues(); cv.put("body", encS(body.toString())); cv.put("kind", "f");
+        getWritableDatabase().update("msg", cv, "id=?", new String[]{String.valueOf(id)});
+    }
     synchronized Msg msgByMid(long cid, String mid, int dir) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT " + COLS + " FROM msg WHERE cid=? AND mid=? AND dir=?", new String[]{String.valueOf(cid), mid, String.valueOf(dir)})) { return c.moveToFirst() ? row(c) : null; }
     }

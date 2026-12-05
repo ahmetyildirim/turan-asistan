@@ -239,7 +239,8 @@ public class GizliActivity extends Activity {
                     net().groups.fwdDecor(o, m.body);
                     if (m.dir == 1) { int[] w = GizliCtl.wilcoCounts(m.body); o.put("wilcoCur", w[0]).put("wilcoStale", w[1]); }
                     if (m.body.has("ctl")) { GizliStore.Msg c = st().msgByMid(cid, m.body.optString("ctl"), 1); if (c != null) o.put("ctlSt", c.st); }
-                    if ("f".equals(m.kind)) { o.put("name", m.body.optString("name")); o.put("mime", m.body.optString("mime")); o.put("size", m.body.optLong("size")); if (m.body.has("thumb")) o.put("thumb", m.body.optString("thumb")); }
+                    if ("p".equals(m.kind)) { for (String key : new String[]{"name", "mime", "size", "n", "have", "status", "thumb", "bad"}) if (m.body.has(key)) o.put(key, m.body.get(key)); }
+                    else if ("f".equals(m.kind)) { o.put("name", m.body.optString("name")); o.put("mime", m.body.optString("mime")); o.put("size", m.body.optLong("size")); if (m.body.has("thumb")) o.put("thumb", m.body.optString("thumb")); }
                     else o.put("text", m.body.optString("text"));
                 } catch (Exception ignored) {}
                 a.put(o);
@@ -257,6 +258,7 @@ public class GizliActivity extends Activity {
                 case "wilco": return net().wilco(cid, id).toString();
                 case "verify": return net().verifyAsk(cid, id).toString();
                 case "vyes": return net().verifyAnswer(cid, id, true).toString();
+                case "rerequest": return net().rerequest(cid, id).toString();
                 case "vno": return net().verifyAnswer(cid, id, false).toString();
                 default: return err("Bilinmeyen işlem");
             }

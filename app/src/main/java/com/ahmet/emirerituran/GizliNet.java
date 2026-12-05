@@ -28,6 +28,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,6 +49,9 @@ final class GizliNet {
     interface Ui { void event(String type, JSONObject data); }
 
     static final int T_MSG = 1, T_ACK = 2, T_FILE = 3, T_CHUNK = 4, T_FEND = 5, T_ACCEPT = 6, T_TTL = 7, T_CALL = 8, T_AUDIO = 9, T_PING = 10, T_PONG = 11, T_GRP = 12, T_CTL = 13;
+    /** v1.6.0: T_CHUNK2 sıralı parça, T_CAPS yetenek bildirimi, T_FREQ eksik parça isteği (TEKRAR İSTE). */
+    static final int T_CHUNK2 = 14, T_CAPS = 15, T_FREQ = 16;
+    static final int MAX_PARTIALS = 8;
     static final long MAX_FILE = 50L * 1024 * 1024;
 
     private static GizliNet inst;
@@ -285,6 +289,10 @@ final class GizliNet {
         final GizliStore.Contact k; final boolean outgoing; final DataInputStream in; final OutputStream out; final Closeable sock;
         final GizliCrypto.Aead tx, rx; volatile boolean alive = true; final long started = System.currentTimeMillis(); volatile long lastRx = started, lastTx = started;
         final Map<String, Partial> partial = new HashMap<>();
+        final Map<String, Rx2> rx2 = new HashMap<>();
+        /** Karşı tarafın yetenekleri (T_CAPS gelene dek null: eski sürüm ya da henüz bilinmiyor). */
+        volatile Set<String> caps = null;
+        boolean has(String c) { Set<String> x = caps; return x != null && x.contains(c); }
         /** v1.5.1: devre dönemi (SOCKS yalıtım adı) ve bağlantının başladığı an; canlılık: yanıt beklenen ilk gönderim + son yoklama. */
         final int ep; final long connStart; volatile long awaitSince = 0, probeAt = 0; volatile int bulk = 0;
         Session(GizliStore.Contact k, boolean outgoing, InputStream in, OutputStream out, Closeable sock, byte[] txk, byte[] rxk, int ep, long connStart) {
@@ -331,6 +339,8 @@ final class GizliNet {
         }
     }
 
+    /** v1.6.0 parçalı alım durumu. */
+    static final class Rx2 { JSONObject h; BitSet have; int n, rounds, bad; File dir; long msgId; long lastSave; }
     static final class Partial {
         String mid, name, mime, thumb; long size, got; int ttl; long ts; File file; OutputStream out; MessageDigest md;
         void abort() { try { if (out != null) out.close(); } catch (Exception ignored) {} if (file != null) GizliStore.secureDelete(file); }
@@ -348,6 +358,7 @@ final class GizliNet {
         dlog("session+ out=" + s.outgoing + " replaced=" + old.size());
         synchronized (backoff) { backoff.remove(s.k.id); nextTry.remove(s.k.id); lastErr.remove(s.k.id); }
         emit("presence", j("cid", s.k.id, "online", true));
+        new Thread(() -> { try { s.sendJ(T_CAPS, j("v", 17, "caps", new JSONArray().put("ctl").put("chunk2"))); } catch (Exception e) { dlog("caps " + e.getMessage()); } }, "gz-caps").start();
         wake();
     }
     private void removeSession(Session s) {
@@ -518,7 +529,9 @@ final class GizliNet {
         for (GizliStore.Msg m : st().pendingOut(cid)) {
             // v1.6.0: GERİ ÇEK yarışı — yazmadan hemen önce claim; geri çekilmişse hiç gönderme
             if (m.body.has("cancelled") && !"c".equals(m.kind)) { st().outStatus(cid, m.mid, 2); continue; }   // iptal edilmiş asıl mesaj yeniden gönderilmez
+            if ("c".equals(m.kind) && !s.has("ctl")) continue;
             if (!st().claimOut(cid, m.mid)) continue;
+            if ("c".equals(m.kind) && !s.has("ctl")) continue;   // eski sürüm/henüz bilinmiyor: denetim iletisi kuyrukta bekler
             if ("c".equals(m.kind)) {
                 JSONObject env = m.body.optJSONObject("env");
                 if (env != null) { s.sendJ(T_CTL, env); st().outStatus(cid, m.mid, 1); }
@@ -532,8 +545,10 @@ final class GizliNet {
                 } catch (Exception ignored) {}
                 s.sendJ(T_MSG, mo);
                 st().outStatus(cid, m.mid, 1);
-            } else if ("f".equals(m.kind)) queueFile(s, m);
+            } else if ("f".equals(m.kind)) { if (s.has("chunk2")) queueFile2(s, m); else queueFile(s, m); }
         }
+        // TEKRAR İSTE: kullanıcı istediyse ya da yarım kalmış alımlar için eksikleri iste
+        if (s.has("chunk2")) for (GizliStore.Msg p : st().partialsIn(cid)) if (p.body.optBoolean("wantReq")) { try { requestMissing(s, p, true); } catch (Exception e) { dlog("freq " + e.getMessage()); } }
         emit("msgs", j("cid", cid));
     }
 
@@ -565,6 +580,174 @@ final class GizliNet {
                 emit("error", j("cid", s.k.id, "text", "Dosya gönderimi yarıda kaldı; bağlantı yenilenince tekrar denenecek."));
             } finally { s.bulk--; sendingFiles.remove(key); }
         });
+    }
+
+    // ---------- v1.6.0 TEKRAR İSTE: parçalı aktarım ----------
+    private void queueFile2(final Session s, final GizliStore.Msg m) {
+        final String key = s.k.id + ":" + m.mid + ":h";
+        if (!sendingFiles.add(key)) return;
+        bulk.execute(() -> {
+            try {
+                if (!s.alive) return;
+                JSONObject b = m.body; long size = b.optLong("size");
+                if (!b.has("man")) {
+                    try (InputStream in = st().encIn(new File(st().filesDir, b.optString("file")))) { String[] mf = GizliChunks.manifest(in, size); b.put("man", mf[0]); b.put("sha", mf[1]); }
+                    st().updateBody(m.id, b);
+                }
+                JSONObject h = j("v", 2, "mid", m.mid, "ts", m.ts, "name", b.optString("name"), "mime", b.optString("mime"), "size", size, "ttl", m.ttl,
+                        "cs", GizliChunks.CS, "n", GizliChunks.count(size), "ch", b.optString("man"), "sha", b.optString("sha"));
+                if (b.has("thumb")) h.put("thumb", b.optString("thumb"));
+                s.sendJ(T_FILE, h);   // alıcı T_FREQ ile hangi parçaları istediğini bildirir
+            } catch (Exception e) {
+                emit("error", j("cid", s.k.id, "text", "Dosya hazırlanamadı; tekrar denenecek."));
+            } finally { sendingFiles.remove(key); }
+        });
+    }
+    /** Gönderen: alıcının istediği parçaları gönderir (yalnız kendi gönderdiği, iptal edilmemiş dosya için). */
+    private void serveReq(final Session s, JSONObject o) {
+        final String mid = o.optString("mid", "");
+        if (!mid.matches("[0-9a-f]{8,40}")) return;
+        final GizliStore.Msg m = st().msgByMid(s.k.id, mid, 1);
+        if (m == null || !"f".equals(m.kind) || m.body.has("cancelled") || !m.body.has("man")) return;
+        final long size = m.body.optLong("size"); final int n = GizliChunks.count(size);
+        final BitSet need = GizliChunks.parseNeed(o.optJSONArray("need"), n);
+        if (need == null) { dlog("freq geçersiz"); return; }
+        final String key = s.k.id + ":" + mid;
+        if (!sendingFiles.add(key)) return;   // aynı dosya zaten gönderiliyor; alıcı FEND sonrası yeniden ister
+        bulk.execute(() -> {
+            s.bulk++;
+            try (InputStream in = st().encIn(new File(st().filesDir, m.body.optString("file")))) {
+                byte[] mb = mid.getBytes(StandardCharsets.US_ASCII); byte[] buf = new byte[GizliChunks.CS]; long lastEmit = 0; int sent = 0, total = need.cardinality();
+                for (int i = 0; i < n && s.alive; i++) {
+                    int want = GizliChunks.len(size, i), got = GizliChunks.readFully(in, buf, want);
+                    if (got != want) throw new IOException("dosya kısa");
+                    if (!need.get(i)) continue;
+                    byte[] p = new byte[1 + mb.length + 4 + want]; p[0] = (byte) mb.length; System.arraycopy(mb, 0, p, 1, mb.length);
+                    int o2 = 1 + mb.length; p[o2] = (byte) (i >>> 24); p[o2 + 1] = (byte) (i >>> 16); p[o2 + 2] = (byte) (i >>> 8); p[o2 + 3] = (byte) i;
+                    System.arraycopy(buf, 0, p, o2 + 4, want);
+                    s.send(T_CHUNK2, p); sent++;
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit > 700) { lastEmit = now; emit("progress", j("cid", s.k.id, "mid", mid, "done", (long) sent * GizliChunks.CS, "size", (long) total * GizliChunks.CS)); }
+                }
+                s.sendJ(T_FEND, j("mid", mid, "v", 2));
+                emit("msgs", j("cid", s.k.id));
+            } catch (Exception e) {
+                emit("error", j("cid", s.k.id, "text", "Dosya gönderimi yarıda kaldı; alıcı eksik parçaları yeniden isteyecek."));
+            } finally { s.bulk--; sendingFiles.remove(key); }
+        });
+    }
+    private File partsDir(long cid, String mid) { return new File(st().filesDir, "part-" + cid + "-" + mid); }
+    /** Alıcı: parça klasöründen ve başlıktan durum (uygulama yeniden başlasa da kaldığı yerden). */
+    private Rx2 rxState(Session s, GizliStore.Msg p) {
+        Rx2 r = s.rx2.get(p.mid); if (r != null) return r;
+        JSONObject h = p.body.optJSONObject("h"); if (h == null || GizliChunks.validateHeader(h, MAX_FILE) != null) return null;
+        r = new Rx2(); r.h = h; r.n = h.optInt("n"); r.have = new BitSet(r.n); r.dir = partsDir(s.k.id, p.mid); r.msgId = p.id;
+        File[] fs = r.dir.listFiles(); if (fs != null) for (File f : fs) { int i = GizliChunks.partIndex(f.getName(), r.n); if (i >= 0) r.have.set(i); }
+        s.rx2.put(p.mid, r); return r;
+    }
+    private void requestMissing(Session s, GizliStore.Msg p, boolean manual) throws Exception {
+        Rx2 r = rxState(s, p); if (r == null) return;
+        if (manual) r.rounds = 0;
+        JSONArray need = GizliChunks.need(r.have, r.n);
+        if (need.length() == 0) { finishRx(s, p.mid, r); return; }
+        r.rounds++;
+        try { p.body.put("status", "receiving"); p.body.remove("wantReq"); p.body.put("have", r.have.cardinality()); } catch (Exception ignored) {}
+        st().updateBody(p.id, p.body);
+        s.sendJ(T_FREQ, j("mid", p.mid, "need", need));
+        emit("msgs", j("cid", s.k.id));
+    }
+    private void onHeader2(Session s, GizliStore.Contact k, JSONObject o) throws Exception {
+        String why = GizliChunks.validateHeader(o, MAX_FILE);
+        if (why != null) { dlog("file2 drop " + why); return; }
+        String mid = o.getString("mid");
+        GizliStore.Msg done = st().msgByMid(k.id, mid, 0);
+        if (done != null && "f".equals(done.kind)) { s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2)); return; }
+        if (done != null && !"p".equals(done.kind)) return;
+        if (done == null) {
+            if (st().partialsIn(k.id).size() >= MAX_PARTIALS) { sysMsg(k, "⚠ Çok sayıda yarım dosya var; yenisi alınmadı. Yarım dosyaları silin ya da tamamlanmasını bekleyin."); return; }
+            JSONObject h = new JSONObject(o.toString()); String thumb = h.optString("thumb", null); h.remove("thumb");
+            JSONObject b = j("name", safeName(o.optString("name", "dosya")), "mime", o.optString("mime", "application/octet-stream"), "size", o.optLong("size"),
+                    "n", o.optInt("n"), "have", 0, "status", "receiving", "sent", o.optLong("ts"), "h", h, "parts", "part-" + k.id + "-" + mid);
+            if (thumb != null && thumb.length() < 60000) b.put("thumb", thumb);
+            long id = st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "p", b);
+            if (id <= 0) return;
+            done = st().msg(id);
+            emit("msgs", j("cid", k.id));
+        }
+        Rx2 r = rxState(s, done); if (r == null) return;
+        r.dir.mkdirs();
+        requestMissing(s, done, false);
+    }
+    private void onChunk2(Session s, byte[] p) throws Exception {
+        int ml = p[0] & 255; if (ml < 8 || ml > 40 || p.length < 1 + ml + 4) return;
+        String mid = new String(p, 1, ml, StandardCharsets.US_ASCII);
+        Rx2 r = s.rx2.get(mid); if (r == null) return;
+        int o = 1 + ml; int idx = ((p[o] & 255) << 24) | ((p[o + 1] & 255) << 16) | ((p[o + 2] & 255) << 8) | (p[o + 3] & 255);
+        int len = p.length - o - 4;
+        if (!GizliChunks.chunkOk(r.h, idx, p, o + 4, len)) { r.bad++; return; }   // bozuk/yanlış parça yazılmaz → yeniden istenir
+        if (r.have.get(idx)) return;
+        File f = new File(r.dir, String.valueOf(idx)), tmp = new File(r.dir, idx + ".t");
+        try (OutputStream out = st().encOut(tmp)) { out.write(p, o + 4, len); }
+        if (!tmp.renameTo(f)) { GizliStore.secureDelete(tmp); return; }   // yarım yazılmış parça "var" sayılmaz
+        r.have.set(idx);
+        long now = System.currentTimeMillis();
+        if (now - r.lastSave > 1500) {
+            r.lastSave = now; GizliStore.Msg m = st().msg(r.msgId);
+            if (m != null) { try { m.body.put("have", r.have.cardinality()); } catch (Exception ignored) {} st().updateBody(m.id, m.body); }
+            emit("progress", j("cid", s.k.id, "mid", mid, "done", (long) r.have.cardinality() * GizliChunks.CS, "size", r.h.optLong("size")));
+        }
+    }
+    private void onFend2(Session s, String mid) throws Exception {
+        Rx2 r = s.rx2.get(mid); if (r == null) return;
+        GizliStore.Msg m = st().msg(r.msgId); if (m == null || !"p".equals(m.kind)) { s.rx2.remove(mid); return; }
+        int miss = GizliChunks.missing(r.have, r.n);
+        if (miss == 0) { finishRx(s, mid, r); return; }
+        if (r.rounds < 3) { requestMissing(s, m, false); return; }
+        try { m.body.put("status", "missing"); m.body.put("have", r.have.cardinality()); m.body.put("bad", r.bad); } catch (Exception ignored) {}
+        st().updateBody(m.id, m.body);
+        emit("msgs", j("cid", s.k.id));
+    }
+    /** Tüm parçalar tamam: birleştir, tüm dosya özetini doğrula, parça klasörünü sil. */
+    private void finishRx(Session s, String mid, Rx2 r) throws Exception {
+        GizliStore.Msg m = st().msg(r.msgId); if (m == null) return;
+        File out = new File(st().filesDir, "in-" + s.k.id + "-" + mid + ".bin");
+        MessageDigest md = MessageDigest.getInstance("SHA-256"); byte[] buf = new byte[GizliChunks.CS];
+        try (OutputStream o = st().encOut(out)) {
+            for (int i = 0; i < r.n; i++) {
+                try (InputStream in = st().encIn(new File(r.dir, String.valueOf(i)))) {
+                    int want = GizliChunks.len(r.h.optLong("size"), i), got = GizliChunks.readFully(in, buf, want);
+                    if (got != want) throw new IOException("parça kısa");
+                    md.update(buf, 0, want); o.write(buf, 0, want);
+                }
+            }
+        }
+        s.rx2.remove(mid);
+        if (!GizliCrypto.hex(md.digest()).equals(r.h.optString("sha"))) {
+            GizliStore.secureDelete(out); GizliStore.deleteTree(r.dir);
+            try { m.body.put("status", "corrupt"); m.body.put("have", 0); } catch (Exception ignored) {}
+            st().updateBody(m.id, m.body); emit("msgs", j("cid", s.k.id)); return;
+        }
+        GizliStore.deleteTree(r.dir);
+        JSONObject body = j("name", m.body.optString("name"), "mime", m.body.optString("mime"), "size", m.body.optLong("size"), "file", out.getName(), "sent", m.body.optLong("sent"));
+        if (m.body.has("thumb")) body.put("thumb", m.body.optString("thumb"));
+        st().completeFile(m.id, body);
+        s.sendJ(T_ACK, j("mids", new JSONArray().put(mid), "st", 2));
+        received(s.k);
+    }
+    /** Kullanıcı TEKRAR İSTE dedi: bağlıysa hemen, değilse bağlanınca. */
+    JSONObject rerequest(long cid, long id) {
+        GizliStore.Msg m = st().msg(id);
+        if (m == null || m.cid != cid || !"p".equals(m.kind)) return j("ok", false, "text", "Yarım dosya bulunamadı.");
+        if (m.body.has("cancelled")) return j("ok", false, "text", "Gönderen dosyayı iptal etti.");
+        if ("corrupt".equals(m.body.optString("status"))) { try { m.body.put("status", "receiving"); } catch (Exception ignored) {} }
+        Session s = session(cid);
+        if (s != null && s.has("chunk2")) {
+            try { requestMissing(s, m, true); return j("ok", true, "text", "Eksik parçalar Tor üzerinden yeniden istendi."); }
+            catch (Exception e) { return j("ok", false, "text", "İstenemedi: " + e.getMessage()); }
+        }
+        try { m.body.put("wantReq", true); } catch (Exception ignored) {}
+        st().updateBody(m.id, m.body); kick(cid);
+        return j("ok", true, "text", Karartma.maySend(lvl()) ? "Bağlantı kurulunca eksik parçalar istenecek." : "Hat SİYAH: hat açılınca eksik parçalar istenecek.");
     }
 
     // ---------- gelen çerçeveler ----------
@@ -610,8 +793,18 @@ final class GizliNet {
                 emit("msgs", j("cid", k.id));
                 break;
             }
+            case T_CAPS: {
+                JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8)); JSONArray a = o.optJSONArray("caps"); Set<String> c = new HashSet<>();
+                if (a != null) for (int i = 0; i < a.length() && i < 32; i++) c.add(a.optString(i));
+                boolean first = s.caps == null; s.caps = c;
+                if (first) new Thread(() -> { try { flush(s); } catch (Exception e) { s.close(); } }, "gz-capflush").start();
+                break;
+            }
+            case T_FREQ: serveReq(s, new JSONObject(new String(p, StandardCharsets.UTF_8))); break;
+            case T_CHUNK2: onChunk2(s, p); break;
             case T_FILE: {
                 JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
+                if (o.optInt("v") == 2) { onHeader2(s, k, o); break; }
                 Partial f = new Partial(); f.mid = o.getString("mid"); f.name = safeName(o.optString("name", "dosya")); f.mime = o.optString("mime", "application/octet-stream");
                 f.size = o.optLong("size"); f.ttl = Math.max(0, o.optInt("ttl")); f.ts = o.optLong("ts"); f.thumb = o.optString("thumb", null);
                 if (f.size <= 0 || f.size > MAX_FILE || !f.mid.matches("[0-9a-f]{8,40}")) break;
@@ -629,6 +822,7 @@ final class GizliNet {
             }
             case T_FEND: {
                 JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8)); String mid = o.getString("mid");
+                if (o.optInt("v") == 2) { onFend2(s, mid); break; }
                 Partial f = s.partial.remove(mid); if (f == null) break;
                 f.out.close(); f.out = null;
                 if (f.got != f.size || !GizliCrypto.hex(f.md.digest()).equals(o.optString("sha"))) { f.abort(); break; }
@@ -1070,6 +1264,7 @@ final class GizliNet {
         if (GizliCtl.OP_CANCEL.equals(op)) {
             JSONObject nb = GizliCtl.applyCancel(t.body, ts, false);
             if ("f".equals(t.kind)) { String f = t.body.optString("file", ""); if (!f.isEmpty()) GizliStore.secureDelete(new File(st().filesDir, f)); nb.remove("file"); }
+            if ("p".equals(t.kind)) { st().deleteParts(t.body); nb.remove("parts"); nb.remove("h"); }
             st().updateBody(t.id, nb);
             notifyUser("Gizli Hat: bir mesaj İPTAL EDİLDİ", false);
         } else if (GizliCtl.OP_CORRECT.equals(op)) {
