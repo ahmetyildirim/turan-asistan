@@ -91,3 +91,23 @@ ul.plain{padding-left:0;list-style:none}ul.plain li{margin:10px 0}
 .krtOpt.on{background:#101a12;border-radius:8px}
 .krtNote{border:1px solid #cfd6d0;background:#000;border-radius:10px;padding:10px;margin:8px 0;font-size:13px}
 body.blackout #torCard{border-color:#cfd6d0}
+
+/* v1.6.0 denetim iletileri */
+.stamp{display:inline-block;margin-top:4px;padding:2px 6px;border-radius:4px;font-size:12px;font-weight:700;letter-spacing:.3px}
+.stamp.cx{background:#5b1111;color:#ffd6d6;border:1px solid #c33}
+.stamp.cr{background:#2c2a10;color:#ffe9a6;border:1px solid #b9a23a}
+.stamp.cr a{color:inherit;text-decoration:underline;cursor:pointer}
+.stamp.re{background:#3a2a00;color:#ffd27a;border:1px solid #e0a000}
+.stamp.warn{background:#3a1a00;color:#ffb38a;border:1px solid #d06a20;font-weight:600}
+.stamp.rc{background:#222;color:#bbb;border:1px dashed #666}
+.stamp .reackBtn{margin-left:6px;padding:2px 8px;font-size:12px}
+.m.recalled{opacity:.75}
+.strike{text-decoration:line-through}
+.ok{color:#6fd38b}.warnTxt{color:#f0b04a}
+.prio{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:700;margin-bottom:3px}
+.prio.pFLASH{background:#b00020;color:#fff}.prio.pIMMEDIATE{background:#d35400;color:#fff}.prio.pPRIORITY{background:#b7950b;color:#000}.prio.pROUTINE{background:#2e4053;color:#fff}
+.draft{border:1px dashed #b9a23a;border-radius:8px;padding:8px;background:rgba(185,162,58,.08)}
+.draft .dtx{margin:6px 0;white-space:pre-wrap}
+.draft select{width:100%;margin:4px 0}
+.draft .row button{flex:1;margin:2px}
+.hist{border-left:3px solid #555;padding:4px 8px;margin:6px 0;white-space:pre-wrap}.hist.cur{border-color:#6fd38b}

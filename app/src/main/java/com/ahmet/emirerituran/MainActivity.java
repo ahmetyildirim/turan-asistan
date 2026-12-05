@@ -1184,6 +1184,17 @@ public class MainActivity extends Activity {
                 return Karartma.json(MainActivity.this, ok).put("exists", GizliStore.exists(MainActivity.this)).toString();
             } catch (Exception e) { return "{}"; }
         }
+        /** v1.6.0 sesle "geri çek": en son kuyruktaki (henüz gönderilmemiş) Gizli Hat mesajını geri çeker. İçerik okunmaz/söylenmez. */
+        @JavascriptInterface public String gizliGeriCek() {
+            try {
+                if (!GizliStore.exists(MainActivity.this)) return new org.json.JSONObject().put("ok", false).put("exists", false).toString();
+                String[] q = GizliStore.get(MainActivity.this).lastQueued();
+                if (q == null) return new org.json.JSONObject().put("ok", false).put("exists", true).put("none", true).toString();
+                GizliNet n = GizliNet.get(MainActivity.this);
+                org.json.JSONObject r = "d".equals(q[0]) ? n.recall(Long.parseLong(q[2]), Long.parseLong(q[1])) : n.groups.recall(q[2], Long.parseLong(q[1]));
+                return r.put("exists", true).put("where", "d".equals(q[0]) ? "kişi" : "grup").toString();
+            } catch (Exception e) { return "{}"; }
+        }
         @JavascriptInterface public String gizliInfo() {
             try {
                 boolean ex = GizliStore.exists(MainActivity.this);

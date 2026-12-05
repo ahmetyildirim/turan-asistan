@@ -279,13 +279,13 @@
 
   /**
    * raw → { intent, slots, confidence, localOnly, text }
-   * intent: gizli_open | karartma | hat_ac | task_add | task_close | note | list | remind | remind_notime | setting | research | weekly | help | ask_task | report | matrix | unknown | none
+   * intent: gizli_open | geri_cek | karartma | hat_ac | task_add | task_close | note | list | remind | remind_notime | setting | research | weekly | help | ask_task | report | matrix | unknown | none
    * v1.5.2 matrix ve v1.5.3 konuşma hızı ve uyanma sözcüğü yalnız cihazda (localOnly; buluta gönderilmez)
    */
   function parse(raw, opts) {
     opts = opts || {};
     var t = clean(raw), l = lower(t), m;
-    var R = function (intent, slots, conf) { return { intent: intent, slots: slots || {}, confidence: conf == null ? 0.95 : conf, localOnly: intent === 'gizli_open' || intent === 'karartma' || intent === 'hat_ac' || intent === 'matrix' || (intent === 'setting' && slots && (slots.key === 'speechRate' || slots.key === 'wakeWord')), text: t }; };
+    var R = function (intent, slots, conf) { return { intent: intent, slots: slots || {}, confidence: conf == null ? 0.95 : conf, localOnly: intent === 'gizli_open' || intent === 'geri_cek' || intent === 'karartma' || intent === 'hat_ac' || intent === 'matrix' || (intent === 'setting' && slots && (slots.key === 'speechRate' || slots.key === 'wakeWord')), text: t }; };
     if (!t) return R('none', null, 1);
     // v1.5.9 Karartma (EMCON): "karartma kırmızı", "karartmayı siyaha al", "karartma durumu", "hat aç". Yalnızca cihazda; içerik yok.
     var KEND = '(?=$|[^a-zçğıöşü0-9])';
@@ -294,6 +294,8 @@
       if (lm) { var w = lm[1]; var lvl = /^[0-3]$/.test(w) ? +w : /^normal|^ye[sş]il/.test(w) ? 0 : /^sar/.test(w) ? 1 : /^k[ıi]rm/.test(w) ? 2 : 3; return R('karartma', { level: lvl }, 1); }
       return R('karartma', { level: -1 }, 1);
     }
+    // v1.6.0 "geri çek": son kuyruktaki Gizli Hat mesajını geri çeker (içerik okunmaz)
+    if (new RegExp('^(?:turan\\s*,?\\s*)?(?:son\\s+)?(?:mesaj[ıi]?\\s+)?geri\\s*çek(?:\\s+son\\s+mesaj[ıi]?)?' + KEND).test(l)) return R('geri_cek', null, 1);
     if (!/gizli/.test(l) && new RegExp('(?:^|[^a-zçğıöşü])hat(?:t?[ıi])?\\s+aç' + KEND).test(l)) return R('hat_ac', null, 1);
     // Gizli Hat: hiçbir zaman bulut/çözümleme yok; yalnızca ekranı aç (mesaj içeriği sesle alınmaz)
     if (/gizli\s*hat/.test(l) || /\bonion\b|\.onion|0x[0-9a-f]{20,}/.test(l)) return R('gizli_open', null, 1);
@@ -420,6 +422,13 @@
       var T = ['NORMAL: okundu bilgisi ayara göre, yoklamalar sürüyor', 'SARI: okundu bilgisi ve çevrimiçi yayını kapalı', 'KIRMIZI: periyodik yoklama durdu, yalnız giden mesaj varken bağlanılır', 'SİYAH: hat tamamen kapandı, mesajlar kuyrukta bekler; yalnızca “hat aç” deyince ya da Hat aç düğmesiyle açılır'];
       if (ok === false) return 'Komutanım, hat SİYAH karartmada; seviyeyi değiştirmek için önce “hat aç” deyin. Arz ederim.';
       return 'Emredersiniz komutanım. Karartma ' + T[lv] + '. Arz ederim.';
+    },
+    geriCek: function (r) {
+      if (!r || r.exists === false) return 'Komutanım, Gizli Hat henüz kurulu değil. Arz ederim.';
+      if (r.none) return 'Komutanım, kuyrukta bekleyen gönderilmemiş mesaj yok. Gönderilmiş mesaj için Gizli Hat’ta İPTAL kullanın. Arz ederim.';
+      if (r.ok) return 'Emredersiniz komutanım. Son kuyruktaki mesaj geri çekildi; telefondan hiç çıkmadı. Arz ederim.';
+      if (r.code === 1) return 'Komutanım, mesaj zaten gönderildi; geri çekilemez. Gerekirse Gizli Hat’ta İPTAL kullanın. Arz ederim.';
+      return 'Komutanım, geri çekilemedi. Arz ederim.';
     },
     hatAc: function (wasBlack, lvName) { return wasBlack ? 'Emredersiniz komutanım. Hat açılıyor, ' + lvName + ' seviyede. Normal için “karartma normal” deyin. Arz ederim.' : 'Emredersiniz komutanım. Hat açılıyor. Arz ederim.'; },
     gizli: 'Emredersiniz komutanım. Gizli Hat açılıyor; Gizli Hat yazışmaları sesle ya da bulutla işlenmez.'

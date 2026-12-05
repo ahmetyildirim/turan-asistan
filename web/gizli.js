@@ -271,6 +271,7 @@
   }
 
   function loadHeader() {
+    if ($('prioBtn')) $('prioBtn').classList.toggle('hidden', !S.gid);
     if (S.gid) {
       var g = J(G.group(S.gid), null); if (!g || !g.gid) { leaveChat(); return; } S.group = g; S.contact = null;
       $('chatName').textContent = (g.role === 'admin' ? '★ ' : '') + g.name;
@@ -320,6 +321,9 @@
         body = (m.thumb ? '<img src="' + m.thumb + '" alt="">' : '') + '<div>📎 ' + esc(m.name) + ' · ' + size(m.size) + '</div>';
         var p = S.progress[m.id + ''] ; if (p && m.dir === 1 && m.st < 1) body += '<div class="prog">gönderiliyor %' + p + '</div>';
       } else body = (S.gid && m.dir !== 1 && m.from ? '<div class="small muted">' + esc(m.from.slice(0, 10)) + '…</div>' : '') + (m.voice ? '🎙 ' : '') + esc(m.text);
+      if (m.kind === 'r') { d.className += ' recalled'; body = '<div class="stamp rc">↩︎ Geri çekildi</div><div class="small muted">Bu mesaj telefonunuzdan hiç çıkmadı.</div>'; }
+      if (m.kind === 'd') body = draftHtml(m);
+      body = ctlDecor(m, body);
       var stx = '';
       if (m.dir === 1) {
         if (S.gid && m.ack) stx = ' <span title="Teslim">' + (m.ack.delivered || 0) + '/' + (m.ack.n || 0) + '</span>';
@@ -331,6 +335,9 @@
       var lp; d.addEventListener('touchstart', function () { lp = setTimeout(function () { msgMenu(m); }, 600); }, { passive: true });
       d.addEventListener('touchend', function () { clearTimeout(lp); }); d.addEventListener('touchmove', function () { clearTimeout(lp); }, { passive: true });
       box.appendChild(d);
+      if (m.kind === 'd') wireDraft(d, m);
+      if (m.corrected) { var hl = d.querySelector('.histLink'); if (hl) hl.onclick = function (e) { e.stopPropagation(); showHist(m); }; }
+      var rb = d.querySelector('.reackBtn'); if (rb) rb.onclick = function (e) { e.stopPropagation(); doAct(m, 'wilco'); };
     });
     if (scroll || atBottom) box.scrollTop = box.scrollHeight;
     tickTtl();
@@ -342,12 +349,114 @@
       if (t) t.textContent = '⏱ ' + (left >= 3600 ? Math.floor(left / 3600) + 'sa' : Math.floor(left / 60) + ':' + ('0' + left % 60).slice(-2));
     });
   }
+  // ---------- v1.6.0 GERİ ÇEK / İPTAL / DÜZELTME / ANLAŞILDI / iki aşamalı yayın ----------
+  var PRIOS = ['FLASH', 'IMMEDIATE', 'PRIORITY', 'ROUTINE'], PRIO_TR = { FLASH: 'FLASH · Yıldırım', IMMEDIATE: 'IMMEDIATE · Acele', PRIORITY: 'PRIORITY · Öncelikli', ROUTINE: 'ROUTINE · Olağan' };
+  function isCmd() { return !!(S.gid && S.group && S.group.role === 'admin'); }
+  function prioBadge(p) { return p ? '<span class="prio p' + esc(p) + '">' + esc(PRIO_TR[p] || p) + '</span> ' : ''; }
+  function ctlDecor(m, body) {
+    var h = '';
+    if (m.kind === 'd') return body;   // taslak kartı kendi önceliğini/hazırlayanını gösterir
+    if (m.prio) h += '<div>' + prioBadge(m.prio) + (m.annSigned ? '<span class="small ok" title="Komutan imzası doğrulandı">✔ komutan imzalı</span>' : '') + '</div>';
+    if (m.warn) h += '<div class="stamp warn">⚠️ ' + esc(m.warn) + '</div>';
+    if (m.cancelled) {
+      body = '<div class="stamp cx">İPTAL EDİLDİ — ' + esc(m.cancelled.dtg || '') + (m.cancelled.by === 'komutan' ? ' (komutan)' : '') + '</div>' +
+        (m.origText ? '<div class="small muted strike">' + esc(m.origText) + '</div>' : '<div class="small muted">İçerik gönderen tarafından kaldırıldı.</div>');
+    } else if (m.corrected) body += '<div class="stamp cr"><a class="histLink">DÜZELTİLDİ (geçmişi gör)</a> · ' + esc(m.corrected.dtg || '') + (m.corrected.by === 'komutan' ? ' (komutan)' : '') + '</div>';
+    if (m.drafterName) body += '<div class="small muted sub">Hazırlayan: ' + esc(m.drafterName) + '</div>';
+    if (m.dir !== 1 && m.reack) body += '<div class="stamp re">YENİDEN TEYİT GEREKLİ <button class="reackBtn">ANLAŞILDI</button></div>';
+    else if (m.dir !== 1 && m.wilco) body += '<div class="small ok">✔ ANLAŞILDI</div>';
+    if (m.dir === 1 && (m.wilcoCur || m.wilcoStale)) body += '<div class="small ' + (m.wilcoStale ? 'warnTxt' : 'ok') + '">ANLAŞILDI: ' + m.wilcoCur + (m.wilcoStale ? ' · yeniden teyit bekleniyor: ' + m.wilcoStale : '') + '</div>';
+    if (m.dir === 1 && (m.cancelled || m.corrected)) {
+      var del = S.gid ? (m.ctlN ? (m.ctlDelivered || 0) + '/' + m.ctlN + ' üyeye ulaştı' : '') : (m.ctlSt >= 2 ? 'karşıya ulaştı' : m.ctlSt === 1 ? 'gönderildi' : 'kuyrukta (hat açılınca gider)');
+      if (del) body += '<div class="small muted">' + (m.cancelled ? 'İptal' : 'Düzeltme') + ' bildirimi: ' + del + '</div>';
+    }
+    return h + body;
+  }
+  function draftHtml(m) {
+    var p = m.prio || 'ROUTINE', s = m.status || 'pending', who = m.dir === 1 ? 'Sizin taslağınız' : 'Hazırlayan: ' + esc(m.drafterName || (m.from || '').slice(0, 10) + '…');
+    var h = '<div class="draft"><div class="b">📝 Onay bekleyen duyuru</div><div class="small muted">' + who + ' · önerilen ' + esc(PRIO_TR[p] || p) + '</div><div class="dtx">' + esc(m.text) + '</div>';
+    if (s === 'pending' && m.dir !== 1 && isCmd()) {
+      h += '<select class="dPrio">' + PRIOS.map(function (x) { return '<option value="' + x + '"' + (x === p ? ' selected' : '') + '>' + PRIO_TR[x] + '</option>'; }).join('') + '</select>' +
+        '<div class="row"><button class="primary dPub">YAYINLA</button><button class="dangerBtn dRej">REDDET</button></div>';
+    } else if (s === 'pending') h += '<div class="small">⏳ Komutan onayı bekleniyor (Yayın Subayı)</div>';
+    else if (s.indexOf('pub') === 0) h += '<div class="small ok">✔ Yayınlandı' + (s.length > 4 ? ' — ' + esc(PRIO_TR[s.slice(4)] || s.slice(4)) : '') + '</div>';
+    else if (s === 'rej') h += '<div class="small warnTxt">✖ Komutan reddetti</div>';
+    return h + '</div>';
+  }
+  function wireDraft(d, m) {
+    var pub = d.querySelector('.dPub'), rej = d.querySelector('.dRej'), sel = d.querySelector('.dPrio');
+    if (sel) sel.onclick = function (e) { e.stopPropagation(); };
+    if (pub) pub.onclick = function (e) { e.stopPropagation(); var r = J(G.groupMsgAction(S.gid, m.id, 'publish', sel ? sel.value : 'ROUTINE'), {}); toast(r.text || r.error || '', 4000); loadChat(true); };
+    if (rej) rej.onclick = function (e) { e.stopPropagation(); if (!confirm('Taslak reddedilsin mi? Hazırlayana bildirilir.')) return; var r = J(G.groupMsgAction(S.gid, m.id, 'reject', ''), {}); toast(r.text || r.error || '', 4000); loadChat(true); };
+  }
+  function showHist(m) {
+    var items = (m.hist || []).map(function (x, i) { return { html: '<div class="hist"><div class="small muted">' + (i + 1) + '. sürüm · ' + (x.ts ? hhmm(x.ts) : '') + '</div>' + esc(x.text) + '</div>' }; });
+    items.push({ html: '<div class="hist cur"><div class="small muted">Güncel · ' + esc((m.corrected && m.corrected.dtg) || '') + '</div>' + esc(m.text) + '</div>' });
+    items.push({ label: 'Kapat' });
+    sheet('Düzeltme geçmişi', items);
+  }
+  var SHOT_NOTE = 'Not: İPTAL/DÜZELTME karşı tarafın daha önce aldığı ekran görüntüsünü, fotoğrafı ya da ezberini silemez.';
+  function doAct(m, action, arg) {
+    var r = J(S.gid ? G.groupMsgAction(S.gid, m.id, action, arg || '') : G.msgAction(S.cur, m.id, action, arg || ''), {});
+    toast((r.text || r.error || '') + ((action === 'cancel' || action === 'correct') && r.ok ? ' ' + SHOT_NOTE : ''), action === 'cancel' || action === 'correct' ? 6000 : 3500);
+    loadChat(false); return r;
+  }
+  function askCancel(m) { if (confirm('İPTAL: mesaj karşı tarafta "İPTAL EDİLDİ" mührü ve tarih-saat grubuyla işaretlenir; içeriği kaldırılır. Sessiz silme yapılmaz.\n\n' + SHOT_NOTE + '\n\nDevam edilsin mi?')) doAct(m, 'cancel'); }
+  function askCorrect(m) { prompt2('DÜZELTME — yeni metin', 'Düzeltilmiş metin', m.text, 'Düzelt ve imzala', function (v) { if (v && v.trim()) doAct(m, 'correct', v.trim()); }, true); }
   function msgMenu(m) {
-    var items = [];
-    if (m.kind !== 'f') items.push({ label: '📋 Metni kopyala (60 sn sonra panodan silinir)', fn: function () { G.copyText(m.text); toast('Kopyalandı.'); } });
-    items.push({ label: '🗑 Bu telefondan sil', fn: function () { G.contactAction(S.cur, 'delmsg', String(m.id)); } });
+    var items = [], cmd = isCmd(), mine = m.dir === 1, live = !m.cancelled && m.kind !== 'r' && m.kind !== 'd' && m.kind !== 'sys';
+    if (m.kind !== 'f' && m.kind !== 'r' && !m.cancelled) items.push({ label: '📋 Metni kopyala (60 sn sonra panodan silinir)', fn: function () { G.copyText(m.text); toast('Kopyalandı.'); } });
+    if (mine && live && m.st === 0) items.push({ label: '↩︎ GERİ ÇEK (henüz gönderilmedi)', cls: 'primary', fn: function () { doAct(m, 'recall'); } });
+    if (live && (mine || cmd) && (m.kind === 't' || m.kind === 'f' || m.kind === 'v' || m.voice)) items.push({ label: '⛔ İPTAL' + (!mine ? ' (komutan)' : ''), fn: function () { askCancel(m); } });
+    if (live && (mine || cmd) && (m.kind === 't' || (!m.kind && !m.voice))) items.push({ label: '✏️ DÜZELTME' + (!mine ? ' (komutan)' : ''), fn: function () { askCorrect(m); } });
+    if (!mine && live) items.push({ label: m.reack ? '✔ ANLAŞILDI (yeniden teyit)' : m.wilco ? '✔ ANLAŞILDI (verildi)' : '✔ ANLAŞILDI', fn: function () { if (m.wilco && !m.reack) { toast('Zaten teyit edildi.'); return; } doAct(m, 'wilco'); } });
+    if (m.corrected) items.push({ label: '🕘 Düzeltme geçmişi', fn: function () { showHist(m); } });
+    items.push({ label: '🗑 Bu telefondan sil', fn: function () { if (S.gid) { G.groupMsgAction(S.gid, m.id, 'delete', ''); loadChat(false); } else G.contactAction(S.cur, 'delmsg', String(m.id)); } });
     items.push({ label: 'Vazgeç' });
     sheet(m.dir === 1 ? 'Gönderdiğiniz mesaj' : 'Gelen mesaj', items);
+  }
+  // Son kuyruktaki kendi mesajı (GERİ ÇEK/İPTAL/DÜZELTME komutları için)
+  function lastMine() { var list = S.gid ? J(G.groupMessages(S.gid, 0), []) : J(G.messages(S.cur, 0), []); for (var i = list.length - 1; i >= 0; i--) { var m = list[i]; if (m.dir === 1 && m.kind !== 'sys' && m.kind !== 'd') return m; } return null; }
+  function lastTheirs() { var list = S.gid ? J(G.groupMessages(S.gid, 0), []) : J(G.messages(S.cur, 0), []); for (var i = list.length - 1; i >= 0; i--) { var m = list[i]; if (m.dir !== 1 && m.kind !== 'sys' && m.kind !== 'd' && !m.cancelled) return m; } return null; }
+  function norm(t) { return t.toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim(); }
+  /** Bileşen komutları: /geri çek, /iptal, /düzelt <metin>, /onaya sun [FLASH|…] <metin>, /anlaşıldı, /flash <metin> */
+  function slash(t) {
+    var n = norm(t); if (n.charAt(0) !== '/') return false;
+    var m;
+    if (n === '/geri çek' || n === '/gericek') { m = lastMine(); if (!m) toast('Geri çekilecek mesaj yok.'); else doAct(m, 'recall'); return true; }
+    if (n === '/iptal') { m = lastMine(); if (!m) toast('İptal edilecek mesaj yok.'); else askCancel(m); return true; }
+    if (n.indexOf('/düzelt') === 0 || n.indexOf('/duzelt') === 0) { m = lastMine(); var nt = t.replace(/^\s*\/\S+\s*/, ''); if (!m) toast('Düzeltilecek mesaj yok.'); else if (!nt.trim()) askCorrect(m); else doAct(m, 'correct', nt.trim()); return true; }
+    if (n === '/anlaşıldı' || n === '/anlasildi') { m = lastTheirs(); if (!m) toast('Teyit edilecek mesaj yok.'); else doAct(m, 'wilco'); return true; }
+    var om = /^\/(onaya sun|onayasun)\s*(flash|immediate|priority|routine)?\s*([\s\S]*)$/i.exec(t.trim().replace(/^\/onaya\s+sun/i, '/onaya sun'));
+    if (om) { submitDraftUi(om[3], (om[2] || 'ROUTINE').toUpperCase()); return true; }
+    var pm = /^\/(flash|immediate|priority|routine)\s+([\s\S]+)$/i.exec(t.trim());
+    if (pm) { sendPrio(pm[2], pm[1].toUpperCase()); return true; }
+    if (n === '/yardım' || n === '/yardim') { toast('/geri çek · /iptal · /düzelt <metin> · /anlaşıldı · /onaya sun [FLASH] <metin> · /flash <metin>', 7000); return true; }
+    return false;
+  }
+  function submitDraftUi(text, prio) {
+    if (!S.gid) { toast('Onaya sunma yalnız grupta.'); return false; }
+    if (!text || !text.trim()) { toast('Taslak boş.'); return false; }
+    var r = J(G.submitDraft(S.gid, text, prio), {}); toast(r.text || r.error || '', 4000);
+    if (r.ok) { $('msgInput').value = ''; autosize(); loadChat(true); } return !!r.ok;
+  }
+  function sendPrio(text, prio) {
+    if (!S.gid) { toast('Öncelikli duyuru yalnız grupta.'); return; }
+    var id = G.sendGroupPrio(S.gid, text, prio);
+    if (id === -2) { if (confirm('FLASH duyuruyu yalnız komutan doğrudan yayınlar. Taslak komutana onaya sunulsun mu?')) submitDraftUi(text, prio); return; }
+    if (id < 0) { toast('Gönderilemedi.'); return; }
+    $('msgInput').value = ''; autosize(); loadChat(true);
+  }
+  function composeMenu() {
+    var t = $('msgInput').value, items = [];
+    if (!S.gid) { toast('Öncelik ve onaya sunma grup sohbetinde kullanılır.'); return; }
+    if (!t.trim()) { toast('Önce duyuru metnini yazın.'); return; }
+    if (isCmd()) PRIOS.forEach(function (p) { items.push({ label: '📣 ' + PRIO_TR[p] + ' olarak yayınla', fn: function () { sendPrio(t, p); } }); });
+    else {
+      PRIOS.forEach(function (p) { items.push({ label: '📝 Onaya sun — ' + PRIO_TR[p], fn: function () { submitDraftUi(t, p); } }); });
+      items.push({ html: '<p class="small muted">Taslak şifreli olarak yalnız komutana gider. Komutan onaylarsa kendi imzasıyla “Hazırlayan: siz” alt satırıyla yayınlanır. FLASH duyurular komutan onayı olmadan çıkamaz.</p>' });
+    }
+    items.push({ label: 'Vazgeç' }); sheet('Duyuru', items);
   }
   function openFile(m) {
     var r = J(G.openFile(m.id), {});
@@ -357,11 +466,13 @@
   }
   function send() {
     var t = $('msgInput').value; if (!t.trim()) return;
+    if (slash(t)) { if (/^\s*\/(geri|iptal|düzelt|duzelt|anla)/i.test(t)) { $('msgInput').value = ''; autosize(); } return; }
     if (S.gid) { if (G.sendGroup(S.gid, t) < 0) { toast('Gönderilemedi. Grup kapalı olabilir.'); return; } }
     else if (G.send(S.cur, t) < 0) { toast('Gönderilemedi.'); return; }
     $('msgInput').value = ''; autosize(); loadChat(true);
   }
   $('sendBtn').onclick = send;
+  if ($('prioBtn')) $('prioBtn').onclick = composeMenu;
   function autosize() { var t = $('msgInput'); t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
   $('msgInput').addEventListener('input', autosize);
   window.__gzFileQueued = function (note) { toast(note, 4500); loadChat(true); };
