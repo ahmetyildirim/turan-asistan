@@ -189,6 +189,20 @@ public class GizliActivity extends Activity {
             }
             return a.toString();
         }
+        // v1.6.0 DEVİR-TESLİM
+        @JavascriptInterface public String devirNew() {
+            if (GizliStore.exists(GizliActivity.this) && st().hasIdentity()) return err("Bu telefonda zaten Gizli Hat kimliği var. Devir yalnız boş (yeni) telefona yapılır.");
+            try { String q = devir().startNew(); return GizliNet.j("ok", true, "qr", q, "png", qrData(q)).toString(); } catch (Exception e) { return err(e.getMessage()); }
+        }
+        @JavascriptInterface public String devirOld(String qr) {
+            if (!allowed()) return err("Kilitli");
+            if (!GizliStore.exists(GizliActivity.this) || !st().hasIdentity()) return err("Bu telefonda devredilecek kimlik yok.");
+            if (qr == null || qr.length() > 300) return err("Devir QR'ı bozuk.");
+            devir().startOld(qr.trim(), () -> ui.post(GizliActivity.this::panicNow));
+            return GizliNet.j("ok", true).toString();
+        }
+        @JavascriptInterface public void devirDecide(boolean ok) { devir().decide(ok); }
+        @JavascriptInterface public void devirCancel() { devir().cancel(); }
         // v1.6.0 Yakın muhabere
         @JavascriptInterface public String yakinStatus() { if (!allowed()) return err("Kilitli"); return net().yakinStatus().toString(); }
         @JavascriptInterface public String yakinSet(boolean on) { if (!allowed()) return err("Kilitli"); return net().yakinSet(on).toString(); }
@@ -681,6 +695,11 @@ public class GizliActivity extends Activity {
     static Bitmap scale(Bitmap b, int max) {
         int w = b.getWidth(), h = b.getHeight(); if (Math.max(w, h) <= max) return b;
         float f = (float) max / Math.max(w, h); return Bitmap.createScaledBitmap(b, Math.round(w * f), Math.round(h * f), true);
+    }
+    private GizliDevirRun devirRun;
+    private synchronized GizliDevirRun devir() {
+        if (devirRun == null) devirRun = new GizliDevirRun(this, (ph, json) -> ui.post(() -> { if ("done".equals(ph)) unlocked = false; js("__gzDevir", ph, json); }));
+        return devirRun;
     }
     /** QR görseli (data URL). v1.6.0: kimlik ve KAPI daveti için ortak. */
     static String qrData(String text) {

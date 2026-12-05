@@ -219,7 +219,7 @@
     ]);
     if (prefill) $('addId').value = prefill;
   }
-  window.__gzScanned = function (t) { if ($('addId')) $('addId').value = t; else addContact(t); toast('QR okundu.'); };
+  window.__gzScanned = function (t) { if ($('devQr')) { $('devQr').value = t; toast('QR okundu.'); return; } if ($('addId')) $('addId').value = t; else addContact(t); toast('QR okundu.'); };
 
   // ---------- sohbet ----------
   function openChat(cid) {
@@ -470,6 +470,7 @@
     if (n === '/geri çek' || n === '/gericek') { m = lastMine(); if (!m) toast('Geri çekilecek mesaj yok.'); else doAct(m, 'recall'); return true; }
     if (n === '/iptal') { m = lastMine(); if (!m) toast('İptal edilecek mesaj yok.'); else askCancel(m); return true; }
     if (n.indexOf('/düzelt') === 0 || n.indexOf('/duzelt') === 0) { m = lastMine(); var nt = t.replace(/^\s*\/\S+\s*/, ''); if (!m) toast('Düzeltilecek mesaj yok.'); else if (!nt.trim()) askCorrect(m); else doAct(m, 'correct', nt.trim()); return true; }
+    if (n === '/devir') { devirOld(); return true; }
     if (n === '/yakın' || n === '/yakin') { yakinMenu(); return true; }
     if (n === '/kapı' || n === '/kapi') { kapiMenu(); return true; }
     if (n === '/davet') { kapiInvite(); return true; }
@@ -609,6 +610,34 @@
   // v1.6.0 Adres grupları (AIG)
 
 
+
+  // ---------- v1.6.0 DEVİR-TESLİM ----------
+  function devirNew() {
+    var r = J(G.devirNew(), {}); if (!r.ok) { toast(r.error || 'Devir başlatılamadı', 5000); return; }
+    $('imgView').src = r.png || ''; $('imgCap').textContent = 'DEVİR-TESLİM: eski telefonda Gizli Hat › 📲 DEVİR-TESLİM ile bu QR\u2019ı okutun. İki telefon aynı Wi-Fi\u2019de ya da hotspot\u2019ta olmalı. 10 dakika geçerli.';
+    $('imgOv').classList.remove('hidden');
+  }
+  function devirOld() {
+    sheet('DEVİR-TESLİM (yeni telefona aktar)', [
+      { html: '<p class="small muted">Yeni telefonda <b>Eski telefondan devral</b> ile çıkan QR\u2019ı tarayın. İki ekranda aynı kodu onaylayınca kimlik, kişiler, mesajlar ve dosyalar yerel ağdan şifreli aktarılır. <b>Başarılı olursa bu telefondaki Gizli Hat verileri kalıcı olarak silinir.</b> Bulut yok.</p><textarea id="devQr" rows="2" class="mono" placeholder="gizlihat:devir:…"></textarea>' },
+      { label: '📷 QR tara (kamera)', keep: true, fn: function () { G.scanQr(true); } },
+      { label: 'Bağlan', cls: 'primary', keep: true, fn: function () { var r = J(G.devirOld($('devQr').value), {}); if (!r.ok) { toast(r.error || 'Bağlanılamadı', 5000); return; } closeSheet(); toast('Yeni telefona bağlanılıyor…'); } },
+      { label: 'Vazgeç' }
+    ]);
+  }
+  window.__gzDevir = function (ph, o) {
+    o = o || {};
+    if (ph === 'connected') { $('imgOv').classList.add('hidden'); toast('Bağlandı. Kodu karşılaştırın.'); }
+    else if (ph === 'code') sheet('Kodları karşılaştırın', [
+      { html: '<p class="small muted">İki telefonda da aynı kod görünmeli. Farklıysa araya biri girmiş olabilir: İPTAL edin.</p><p class="devcode" id="devCode" style="font-size:34px;text-align:center;letter-spacing:4px"><b>' + esc(o.code) + '</b></p>' },
+      { label: 'Kodlar aynı — onayla', cls: 'primary', fn: function () { G.devirDecide(true); toast('Onaylandı. Aktarım karşı tarafın da onayını bekliyor.'); } },
+      { label: 'Kod farklı — İPTAL', cls: 'danger', fn: function () { G.devirDecide(false); toast('Devir iptal edildi.'); } }
+    ]);
+    else if (ph === 'done') { closeSheet(); toast('Devir tamam (' + o.files + ' parça). Eski PIN\u2019inizle girin.', 6000); refresh(); }
+    else if (ph === 'sent') toast('Aktarım doğrulandı. Bu telefondaki Gizli Hat verileri siliniyor…', 6000);
+    else if (ph === 'cancel') { closeSheet(); toast('Devir iptal edildi; hiçbir şey silinmedi.', 5000); }
+    else if (ph === 'error') { closeSheet(); toast('Devir başarısız: ' + (o.error || '') + ' — hiçbir şey silinmedi.', 6000); }
+  };
   // ---------- v1.6.0 Yakın muhabere ----------
   function yakinMenu() {
     var y = J(G.yakinStatus(), {}); if (!y.ok) { toast(y.error || 'Okunamadı'); return; }
@@ -743,6 +772,8 @@
     aig: aigMenu,
     kapi: kapiMenu,
     yakin: yakinMenu,
+    devirNew: devirNew,
+    devirOld: devirOld,
     safety: function () { if (S.contact) safety(); },
     circuit: function () { pollCircuit(); renderCirc(); $('circOv').classList.remove('hidden'); },
     closeCirc: function () { $('circOv').classList.add('hidden'); },

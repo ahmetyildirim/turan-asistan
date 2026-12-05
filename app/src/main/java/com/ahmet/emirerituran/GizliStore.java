@@ -87,7 +87,7 @@ final class GizliStore extends SQLiteOpenHelper {
     }
 
     // ---------- anahtarlar ----------
-    private SecretKey kek(boolean create) throws Exception {
+    private static SecretKey kek(boolean create) throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
         if (!ks.containsAlias(KEK)) {
             if (!create) return null;
@@ -663,6 +663,26 @@ final class GizliStore extends SQLiteOpenHelper {
             if (c.moveToFirst() && c.getLong(2) > bt) best = new String[]{"g", String.valueOf(c.getLong(0)), c.getString(1)};
         }
         return best;
+    }
+
+    // ---------- v1.6.0 DEVİR-TESLİM ----------
+    /** Eski telefon: WAL'ı veritabanına yazar, DEK'in kopyasını verir ve depoyu kapatır (aktarım sırasında yazma olmaz). */
+    static synchronized byte[] closeForDevir(Context c) {
+        GizliStore s = get(c);
+        try (Cursor x = s.getWritableDatabase().rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) { x.moveToFirst(); }
+        byte[] d = s.dek.clone();
+        try { s.close(); } catch (Exception ignored) {}
+        inst = null; return d;
+    }
+    /** Yeni telefon: gelen DEK'i bu cihazın donanım anahtarıyla sarıp yazar (DEK cihazdan cihaza düz dosya olarak hiç yazılmaz). */
+    static synchronized void installDek(Context c, byte[] dek) throws Exception {
+        if (dek == null || dek.length != 32) throw new IOException("anahtar boyu");
+        File d = ensure(new File(c.getApplicationContext().getNoBackupFilesDir(), "gizli"));
+        Cipher ci = Cipher.getInstance("AES/GCM/NoPadding"); ci.init(Cipher.ENCRYPT_MODE, kek(true));
+        byte[] ct = ci.doFinal(dek);
+        File t = new File(d, "dek.bin.t");
+        try (FileOutputStream o = new FileOutputStream(t)) { o.write(ci.getIV()); o.write(ct); }
+        if (!t.renameTo(new File(d, "dek.bin"))) throw new IOException("dek yazılamadı");
     }
 
     // ---------- panik silme ----------
