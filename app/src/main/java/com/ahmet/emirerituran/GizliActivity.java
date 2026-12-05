@@ -189,6 +189,9 @@ public class GizliActivity extends Activity {
             }
             return a.toString();
         }
+        // v1.6.0 Yakın muhabere
+        @JavascriptInterface public String yakinStatus() { if (!allowed()) return err("Kilitli"); return net().yakinStatus().toString(); }
+        @JavascriptInterface public String yakinSet(boolean on) { if (!allowed()) return err("Kilitli"); return net().yakinSet(on).toString(); }
         // v1.6.0 KAPI / İÇ HAT
         @JavascriptInterface public String kapiStatus() { if (!allowed()) return err("Kilitli"); return net().kapiStatus().toString(); }
         @JavascriptInterface public String kapiSet(boolean on) { if (!allowed()) return err("Kilitli"); return net().kapiSet(on).toString(); }

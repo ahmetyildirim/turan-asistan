@@ -470,6 +470,7 @@
     if (n === '/geri çek' || n === '/gericek') { m = lastMine(); if (!m) toast('Geri çekilecek mesaj yok.'); else doAct(m, 'recall'); return true; }
     if (n === '/iptal') { m = lastMine(); if (!m) toast('İptal edilecek mesaj yok.'); else askCancel(m); return true; }
     if (n.indexOf('/düzelt') === 0 || n.indexOf('/duzelt') === 0) { m = lastMine(); var nt = t.replace(/^\s*\/\S+\s*/, ''); if (!m) toast('Düzeltilecek mesaj yok.'); else if (!nt.trim()) askCorrect(m); else doAct(m, 'correct', nt.trim()); return true; }
+    if (n === '/yakın' || n === '/yakin') { yakinMenu(); return true; }
     if (n === '/kapı' || n === '/kapi') { kapiMenu(); return true; }
     if (n === '/davet') { kapiInvite(); return true; }
     if (n === '/doğrula' || n === '/dogrula') { m = lastTheirs(); if (!m) toast('Doğrulatılacak mesaj yok.'); else doAct(m, 'verify'); return true; }
@@ -607,6 +608,18 @@
   }
   // v1.6.0 Adres grupları (AIG)
 
+
+  // ---------- v1.6.0 Yakın muhabere ----------
+  function yakinMenu() {
+    var y = J(G.yakinStatus(), {}); if (!y.ok) { toast(y.error || 'Okunamadı'); return; }
+    var st = !y.on ? 'KAPALI' : y.blocked ? 'KARARTMA (' + esc(y.level) + ') nedeniyle durduruldu' : y.active ? 'AÇIK · yakında bağlı kişi: ' + y.peers : 'AÇIK · başlatılıyor';
+    sheet('Yakın muhabere', [
+      { html: '<p class="small muted">Aynı yerel Wi-Fi ağındaki kişilerinize Tor\u2019a çıkmadan doğrudan bağlanır. Aynı kimlik anahtarları ve uçtan uca şifreleme; yalnız onaylı kişiler; <b>aktarma yok</b> (grup ve başkasının mesajı bu yoldan geçmez). İşaret kimlik içermez. Karartma NORMAL dışındaki her seviyede kendiliğinden kapanır. Varsayılan KAPALI. Bluetooth yoktur.</p><p class="small" id="yakinSt">Durum: <b>' + st + '</b></p>' },
+      y.on ? { label: 'Yakın muhabereyi KAPAT', cls: 'danger', fn: function () { J(G.yakinSet(false), {}); toast('Yakın muhabere kapandı.'); } }
+           : { label: '📡 Yakın muhabereyi AÇ', cls: 'primary', fn: function () { var r = J(G.yakinSet(true), {}); toast(r.blocked ? 'Açıldı ama Karartma ' + r.level + ' olduğu için yayın yapmıyor.' : 'Yakın muhabere açık: aynı ağdaki kişileriniz aranıyor.', 4500); } },
+      { label: 'Kapat' }
+    ]);
+  }
   // ---------- v1.6.0 KAPI / İÇ HAT ----------
   function kapiMenu() {
     var k = J(G.kapiStatus(), {}); if (!k.ok) { toast(k.error || 'KAPI okunamadı'); return; }
@@ -729,6 +742,7 @@
     courierIn: courierIn,
     aig: aigMenu,
     kapi: kapiMenu,
+    yakin: yakinMenu,
     safety: function () { if (S.contact) safety(); },
     circuit: function () { pollCircuit(); renderCirc(); $('circOv').classList.remove('hidden'); },
     closeCirc: function () { $('circOv').classList.add('hidden'); },

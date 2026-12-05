@@ -98,6 +98,7 @@ final class GizliNet {
         tor().start();
         registerNet();
         if (sched == null || !sched.isAlive()) { sched = new Thread(this::loop, "gz-sched"); sched.start(); }
+        new Thread(this::yakinApply, "gz-y-apply").start();
     }
     synchronized void stop() {
         running = false;
@@ -105,6 +106,7 @@ final class GizliNet {
         call.hangup("offline");
         closeAll();
         closeServer(); if (sockFile != null) sockFile.delete();
+        yakinStop();
         tor().stop();
         emit("tor", tor().status());
     }
@@ -117,6 +119,7 @@ final class GizliNet {
         emit("karartma", j("level", lv, "name", Karartma.ad(lv)));
         if (!running) return;
         if (lv >= Karartma.SARI) synchronized (lastPre) { lastPre.clear(); }
+        yakinApply();
         wake();
     }
 
@@ -300,6 +303,8 @@ final class GizliNet {
         final Map<String, Rx2> rx2 = new HashMap<>();
         /** Karşı tarafın yetenekleri (T_CAPS gelene dek null: eski sürüm ya da henüz bilinmiyor). */
         volatile Set<String> caps = null;
+        /** v1.6.0 Yakın muhabere oturumu (yerel ağ): grup/aktarma yok. */
+        volatile boolean near = false;
         boolean has(String c) { Set<String> x = caps; return x != null && x.contains(c); }
         /** v1.5.1: devre dönemi (SOCKS yalıtım adı) ve bağlantının başladığı an; canlılık: yanıt beklenen ilk gönderim + son yoklama. */
         final int ep; final long connStart; volatile long awaitSince = 0, probeAt = 0; volatile int bulk = 0;
@@ -538,7 +543,7 @@ final class GizliNet {
     }
 
     private void flush(Session s) throws IOException {
-        try { groups.flush(s); } catch (Exception e) { dlog("grp flush " + e.getMessage()); }
+        if (!s.near) try { groups.flush(s); } catch (Exception e) { dlog("grp flush " + e.getMessage()); }
         long cid = s.k.id;
         synchronized (s) {
             GizliStore.Contact k = st().contact(cid);
@@ -630,6 +635,101 @@ final class GizliNet {
     }
 
     // ---------- v1.6.0 Adres grubu (AIG) ----------
+
+
+    // ---------- v1.6.0 Yakın muhabere (yerel Wi-Fi, varsayılan KAPALI, Karartma kapatır, aktarma yok) ----------
+    private volatile java.net.ServerSocket yServer; private volatile java.net.DatagramSocket yRx; private volatile Thread yBeacon;
+    private android.net.wifi.WifiManager.MulticastLock yLock;
+    private final Map<Long, Long> yLast = new HashMap<>();
+    boolean yakinEnabled() { byte[] b = st().meta("yakin"); return b != null && b.length == 1 && b[0] == 1; }
+    JSONObject yakinSet(boolean on) { st().meta("yakin", new byte[]{(byte) (on ? 1 : 0)}); yakinApply(); return yakinStatus(); }
+    JSONObject yakinStatus() {
+        int n = 0; synchronized (sessions) { for (List<Session> l : sessions.values()) for (Session x : l) if (x.alive && x.near) n++; }
+        boolean en = yakinEnabled();
+        return j("ok", true, "on", en, "active", yServer != null, "blocked", en && !GizliYakin.allowed(true, lvl()), "level", Karartma.ad(lvl()), "peers", n);
+    }
+    synchronized void yakinApply() {
+        boolean want = running && st().hasIdentity() && GizliYakin.allowed(yakinEnabled(), lvl());
+        if (want && yServer == null) yakinStart(); else if (!want && yServer != null) yakinStop();
+    }
+    private synchronized void yakinStart() {
+        try {
+            final java.net.ServerSocket ss = new java.net.ServerSocket(0); yServer = ss;
+            final java.net.DatagramSocket rx = new java.net.DatagramSocket(null); rx.setReuseAddress(true); rx.bind(new InetSocketAddress(GizliYakin.PORT)); yRx = rx;
+            try { android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE); if (wm != null) { yLock = wm.createMulticastLock("gz-yakin"); yLock.setReferenceCounted(false); yLock.acquire(); } } catch (Exception ignored) {}
+            new Thread(() -> { while (yServer == ss) { try { final Socket c = ss.accept(); new Thread(() -> yakinIn(c), "gz-y-in").start(); } catch (Exception e) { break; } } }, "gz-y-accept").start();
+            new Thread(() -> { byte[] buf = new byte[2048]; while (yRx == rx) { try { java.net.DatagramPacket p = new java.net.DatagramPacket(buf, buf.length); rx.receive(p); yakinBeacon(buf.clone(), p.getLength(), p.getAddress()); } catch (Exception e) { if (yRx != rx) break; } } }, "gz-y-rx").start();
+            final Thread bt = new Thread(() -> {
+                try (java.net.DatagramSocket tx = new java.net.DatagramSocket()) {
+                    tx.setBroadcast(true);
+                    while (yBeacon == Thread.currentThread()) {
+                        if (GizliYakin.allowed(yakinEnabled(), lvl())) {
+                            byte[] seed = st().seed(); byte[] me = GizliCrypto.edPublic(seed); long sl = GizliYakin.slot(System.currentTimeMillis());
+                            List<byte[]> tags = new ArrayList<>();
+                            for (GizliStore.Contact k : st().contacts()) if ("ok".equals(k.state) && tags.size() < GizliYakin.MAX_TAGS) tags.add(GizliYakin.tag(GizliYakin.pairKey(seed, k.pub), sl, me));
+                            GizliCrypto.wipe(seed);
+                            if (!tags.isEmpty()) { byte[] b = GizliYakin.beacon(ss.getLocalPort(), tags); tx.send(new java.net.DatagramPacket(b, b.length, java.net.InetAddress.getByName("255.255.255.255"), GizliYakin.PORT)); }
+                        }
+                        Thread.sleep(5000);
+                    }
+                } catch (Exception e) { dlog("yakin beacon " + e.getMessage()); }
+            }, "gz-y-beacon");
+            yBeacon = bt; bt.start();
+            dlog("yakin on port=" + ss.getLocalPort()); emit("yakin", yakinStatus());
+        } catch (Exception e) { dlog("yakin start " + e.getMessage()); yakinStop(); }
+    }
+    synchronized void yakinStop() {
+        java.net.ServerSocket ss = yServer; yServer = null; java.net.DatagramSocket rx = yRx; yRx = null; yBeacon = null;
+        try { if (ss != null) ss.close(); } catch (Exception ignored) {}
+        try { if (rx != null) rx.close(); } catch (Exception ignored) {}
+        try { if (yLock != null && yLock.isHeld()) yLock.release(); } catch (Exception ignored) {}
+        List<Session> near = new ArrayList<>(); synchronized (sessions) { for (List<Session> l : sessions.values()) for (Session x : l) if (x.near) near.add(x); }
+        for (Session x : near) x.close();
+        emit("yakin", j("ok", true, "on", yakinEnabled(), "active", false));
+    }
+    private void yakinBeacon(byte[] b, int len, java.net.InetAddress from) {
+        GizliYakin.Beacon bc = GizliYakin.parse(b, len); if (bc == null || !GizliYakin.allowed(yakinEnabled(), lvl())) return;
+        if (!from.isSiteLocalAddress() && !from.isLinkLocalAddress()) return; // yalnız yerel ağ
+        byte[] seed = st().seed(); long now = System.currentTimeMillis();
+        try {
+            for (GizliStore.Contact k : st().contacts()) {
+                if (!"ok".equals(k.state) || online(k.id)) continue;
+                synchronized (yLast) { Long t = yLast.get(k.id); if (t != null && now - t < 15000) continue; }
+                if (!GizliYakin.matches(bc, GizliYakin.pairKey(seed, k.pub), k.pub, now)) continue;
+                synchronized (yLast) { yLast.put(k.id, now); }
+                final GizliStore.Contact kk = k; final int port = bc.port;
+                new Thread(() -> yakinOut(kk, from, port), "gz-y-out").start();
+            }
+        } finally { GizliCrypto.wipe(seed); }
+    }
+    private void yakinOut(GizliStore.Contact k, java.net.InetAddress ip, int port) {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress(ip, port), 5000); s.setSoTimeout(20000); s.setTcpNoDelay(true);
+            DataInputStream in = new DataInputStream(s.getInputStream()); OutputStream o = s.getOutputStream();
+            byte[] seed = st().seed();
+            GizliHandshake.Result r; try { r = GizliHandshake.initiator(in, o, seed, k.pub, GizliYakin.DOMAIN); } finally { GizliCrypto.wipe(seed); }
+            s.setSoTimeout(0); yakinSession(k, true, in, o, s, r);
+        } catch (Exception e) { try { s.close(); } catch (Exception ignored) {} dlog("yakin out " + e.getMessage()); }
+    }
+    private void yakinIn(Socket c) {
+        try {
+            if (!GizliYakin.allowed(yakinEnabled(), lvl())) { c.close(); return; }
+            c.setSoTimeout(20000);
+            DataInputStream in = new DataInputStream(c.getInputStream()); OutputStream o = c.getOutputStream();
+            byte[] seed = st().seed();
+            GizliHandshake.Result r; try { r = GizliHandshake.responder(in, o, seed, p -> { GizliStore.Contact x = st().byPub(p); return x != null && "ok".equals(x.state); }, GizliYakin.DOMAIN); } finally { GizliCrypto.wipe(seed); }
+            GizliStore.Contact k = st().byPub(r.peer); if (k == null) { c.close(); return; }
+            c.setSoTimeout(0); yakinSession(k, false, in, o, c, r);
+        } catch (Exception e) { try { c.close(); } catch (Exception ignored) {} }
+    }
+    private void yakinSession(GizliStore.Contact k, boolean out, DataInputStream in, OutputStream o, Socket sock, GizliHandshake.Result r) throws IOException {
+        if (online(k.id)) { sock.close(); return; } // Tor oturumu varsa ona dokunma
+        final Session ss = new Session(k, out, in, o, sock, r.tx, r.rx, epoch, System.currentTimeMillis()); ss.near = true;
+        GizliCrypto.wipe(r.tx); GizliCrypto.wipe(r.rx);
+        addSession(ss); new Thread(ss::readLoop, "gz-y-rx").start(); onSession(ss);
+        emit("yakin", yakinStatus());
+    }
 
     // ---------- v1.6.0 KAPI / İÇ HAT ----------
     final Object kapiLock = new Object();
@@ -1109,6 +1209,7 @@ final class GizliNet {
                 break;
             }
             case T_GRP: {
+                if (s.near) break; // v1.6.0: yakın muhaberede aktarma yok
                 JSONObject o = new JSONObject(new String(p, StandardCharsets.UTF_8));
                 groups.onFrame(k, o);
                 break;
