@@ -8,8 +8,8 @@ android {
         applicationId "com.ahmet.emirerituran"
         minSdk 24
         targetSdk 34
-        versionCode((project.findProperty('vc') ?: '16') as int)
-        versionName((project.findProperty('vn') ?: '1.5.9') as String)
+        versionCode((project.findProperty('vc') ?: '17') as int)
+        versionName((project.findProperty('vn') ?: '1.6.0') as String)
         // Telefon sürümü: ARM; emülatör testi için -Pemu ile x86_64
         // Güncelleme bildirimi (Drive'daki turan-guncelleme.json; kimliği sabit). -PupdateUrl=… ile test için değiştirilebilir.
         // Gizli Hat ekranında FLAG_SECURE (ekran görüntüsü engeli). Yalnız emülatör testinde -PgzTestShots ile kapatılır.

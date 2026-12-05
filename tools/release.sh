@@ -58,7 +58,14 @@ need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/on
         # v1.5.7: llama.cpp JNI köprüsü (yerel kod Java_com_ahmet_emirerituran_LlamaBridge_native* adlarını bekler)
         b"Lcom/ahmet/emirerituran/LlamaBridge;", b"nativeLoad", b"nativeChat", b"nativeCpuFeatures", b"nativeAbort", b"nativeFree", b"nativeStats",
         # v1.5.9: Karartma (Gizli Hat) sınıfı ve köprü adları (arayüz ad ile çağırır)
-        b"Lcom/ahmet/emirerituran/Karartma;", b"gizliKarartma", b"setKarartma", b"hatAc"]
+        b"Lcom/ahmet/emirerituran/Karartma;", b"gizliKarartma", b"setKarartma", b"hatAc",
+        # v1.6.0: kontrol/parça/kurye/AIG/KAPI/yakın/devir sınıfları ve köprü adları
+        b"Lcom/ahmet/emirerituran/GizliCtl;", b"Lcom/ahmet/emirerituran/GizliChunks;", b"Lcom/ahmet/emirerituran/GizliCourier;", b"Lcom/ahmet/emirerituran/GizliAig;",
+        b"Lcom/ahmet/emirerituran/GizliKapi;", b"Lcom/ahmet/emirerituran/GizliYakin;", b"Lcom/ahmet/emirerituran/GizliHandshake;", b"Lcom/ahmet/emirerituran/GizliDevir;",
+        b"Lcom/ahmet/emirerituran/GizliDevirRun;", b"Lnet/freehaven/tor/control/GzControl;", b"ONION_CLIENT_AUTH_ADD", b"ClientAuthV3",
+        b"msgAction", b"groupMsgAction", b"submitDraft", b"sendGroupPrio", b"gizliGeriCek", b"sendEx", b"sendGroupEx", b"forward",
+        b"courierExport", b"courierImport", b"aigSend", b"aigSave", b"aigStatus", b"kapiInvite", b"kapiJoin", b"kapiDoor", b"kapiSet", b"kapiStatus",
+        b"yakinSet", b"yakinStatus", b"devirNew", b"devirOld", b"devirDecide"]
 miss = [n.decode() for n in need if n not in dex]
 if "lib/arm64-v8a/libturan_llm.so" not in z.namelist(): miss.append("lib/arm64-v8a/libturan_llm.so")
 else:
