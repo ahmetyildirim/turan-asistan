@@ -40,7 +40,9 @@ final class GizliDevirRun {
         } catch (Exception e) { return null; }
     }
     void decide(boolean ok) { decision.offer(ok); }
+    private volatile boolean codeShown;
     private boolean await(String code) throws IOException {
+        codeShown = true;
         ui.phase("code", GizliNet.j("code", code).toString());
         try { Boolean b = decision.poll(5, TimeUnit.MINUTES); return b != null && b; } catch (InterruptedException e) { return false; }
     }
@@ -51,30 +53,44 @@ final class GizliDevirRun {
         if (busy) throw new IOException("Devir zaten sürüyor.");
         String ip = localIp(); if (ip == null) throw new IOException("Yerel ağ yok. İki telefonu aynı Wi-Fi'ye bağlayın ya da birinin hotspot'unu açın.");
         final ServerSocket ss = new ServerSocket(); ss.bind(new InetSocketAddress(InetAddress.getByName(ip), 0), 1); ss.setSoTimeout(10 * 60 * 1000);
-        server = ss; busy = true;
+        server = ss; busy = true; codeShown = false;
         final GizliDevir.Offer mine = GizliDevir.makeOffer(ip, ss.getLocalPort());
         new Thread(() -> {
             File tmp = new File(ctx.getNoBackupFilesDir(), "gizli-devir"); GizliStore.deleteTree(tmp); tmp.mkdirs();
-            try (Socket c = ss.accept()) {
-                ss.close(); c.setSoTimeout(60000);
-                ui.phase("connected", "{}");
-                int n = GizliDevir.receive(new DataInputStream(c.getInputStream()), c.getOutputStream(), mine, this::await, name -> {
-                    File f = new File(tmp, name); File p = f.getParentFile();
-                    if (!f.getCanonicalPath().startsWith(tmp.getCanonicalPath() + File.separator)) throw new SecurityException("yol");
-                    if (p != null) p.mkdirs(); return new FileOutputStream(f);
-                });
-                if (n < 0) { ui.phase("cancel", "{}"); return; }
-                install(tmp);
-                ui.phase("done", GizliNet.j("files", n).toString());
-            } catch (Exception e) { ui.phase("error", GizliNet.j("error", String.valueOf(e.getMessage())).toString()); }
+            final java.io.ByteArrayOutputStream dekMem = new java.io.ByteArrayOutputStream();
+            int bad = 0;
+            try {
+                while (true) {
+                    // Denetim düzeltmesi: QR'ı görmemiş bir cihazın erken bağlanması devri bozmasın (5 hatalı denemeye kadar beklemeye devam)
+                    try (Socket c = ss.accept()) {
+                        c.setSoTimeout(60000);
+                        int n;
+                        try {
+                            n = GizliDevir.receive(new DataInputStream(c.getInputStream()), c.getOutputStream(), mine, this::await, name -> {
+                                if ("dek".equals(name)) { dekMem.reset(); return dekMem; } // DEK diske düz yazılmaz
+                                File f = new File(tmp, name); File p = f.getParentFile();
+                                if (!f.getCanonicalPath().startsWith(tmp.getCanonicalPath() + File.separator)) throw new SecurityException("yol");
+                                if (p != null) p.mkdirs(); return new FileOutputStream(f);
+                            });
+                        } catch (Exception ex) {
+                            if (codeShown || ++bad >= 5) throw ex;
+                            continue;
+                        }
+                        ss.close();
+                        if (n < 0) { ui.phase("cancel", "{}"); return; }
+                        byte[] d = dekMem.toByteArray(); try { install(tmp, d); } finally { GizliCrypto.wipe(d); }
+                        ui.phase("done", GizliNet.j("files", n).toString());
+                        return;
+                    }
+                }
+            } catch (Exception e) { try { ss.close(); } catch (Exception ignored) {} ui.phase("error", GizliNet.j("error", String.valueOf(e.getMessage())).toString()); }
             finally { GizliStore.deleteTree(tmp); busy = false; GizliCrypto.wipe(mine.ephPriv); }
         }, "gz-devir-new").start();
         return mine.qr;
     }
-    private void install(File tmp) throws Exception {
-        File dek = new File(tmp, "dek"), db = new File(tmp, "db");
-        if (!dek.isFile() || dek.length() != 32 || !db.isFile()) throw new IOException("eksik devir verisi");
-        byte[] d = new byte[32]; try (FileInputStream in = new FileInputStream(dek)) { new DataInputStream(in).readFully(d); }
+    private void install(File tmp, byte[] d) throws Exception {
+        File db = new File(tmp, "db");
+        if (d == null || d.length != 32 || !db.isFile()) throw new IOException("eksik devir verisi");
         GizliNet.reset(); GizliStore.wipeAll(ctx);
         GizliStore.installDek(ctx, d); GizliCrypto.wipe(d);
         File g = new File(ctx.getNoBackupFilesDir(), "gizli"); g.mkdirs();

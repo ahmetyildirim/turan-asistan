@@ -56,4 +56,17 @@ final class GizliYakin {
         for (long d = -1; d <= 1; d++) { byte[] t = tag(pairKey, s + d, peerPub); for (byte[] x : bc.tags) if (GizliCrypto.eq(t, x)) return true; }
         return false;
     }
+
+    /** v1.6.0 denetim: yerel ağdan işaret seli (CPU tüketme) — kaynak başına ve toplam hız sınırı. Saf. */
+    static final class Limiter {
+        final int perSrcMs, maxPerSec; long winStart = 0; int inWin = 0;
+        final java.util.LinkedHashMap<String, Long> last = new java.util.LinkedHashMap<String, Long>(64, 0.75f, true) { protected boolean removeEldestEntry(java.util.Map.Entry<String, Long> e) { return size() > 256; } };
+        Limiter(int perSrcMs, int maxPerSec) { this.perSrcMs = perSrcMs; this.maxPerSec = maxPerSec; }
+        synchronized boolean allow(String src, long now) {
+            if (now - winStart >= 1000) { winStart = now; inWin = 0; }
+            if (inWin >= maxPerSec) return false;
+            Long t = last.get(src); if (t != null && now - t < perSrcMs) return false;
+            last.put(src, now); inWin++; return true;
+        }
+    }
 }

@@ -628,7 +628,7 @@
   window.__gzDevir = function (ph, o) {
     o = o || {};
     if (ph === 'connected') { $('imgOv').classList.add('hidden'); toast('Bağlandı. Kodu karşılaştırın.'); }
-    else if (ph === 'code') sheet('Kodları karşılaştırın', [
+    else if (ph === 'code') { $('imgOv').classList.add('hidden'); } if (ph === 'code') sheet('Kodları karşılaştırın', [
       { html: '<p class="small muted">İki telefonda da aynı kod görünmeli. Farklıysa araya biri girmiş olabilir: İPTAL edin.</p><p class="devcode" id="devCode" style="font-size:34px;text-align:center;letter-spacing:4px"><b>' + esc(o.code) + '</b></p>' },
       { label: 'Kodlar aynı — onayla', cls: 'primary', fn: function () { G.devirDecide(true); toast('Onaylandı. Aktarım karşı tarafın da onayını bekliyor.'); } },
       { label: 'Kod farklı — İPTAL', cls: 'danger', fn: function () { G.devirDecide(false); toast('Devir iptal edildi.'); } }

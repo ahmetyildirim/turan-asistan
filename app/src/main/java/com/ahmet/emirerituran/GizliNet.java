@@ -641,6 +641,11 @@ final class GizliNet {
     private volatile java.net.ServerSocket yServer; private volatile java.net.DatagramSocket yRx; private volatile Thread yBeacon;
     private android.net.wifi.WifiManager.MulticastLock yLock;
     private final Map<Long, Long> yLast = new HashMap<>();
+    /** Denetim düzeltmesi: işaret başına her kişi için X25519 hesaplanmasın (önbellek), işaret seli sınırlansın, eşzamanlı gelen bağlantı sınırı. */
+    private final Map<Long, byte[]> yPair = new HashMap<>();
+    private final GizliYakin.Limiter yLimit = new GizliYakin.Limiter(1000, 20);
+    private final java.util.concurrent.Semaphore yInSlots = new java.util.concurrent.Semaphore(4);
+    private byte[] yPairKey(byte[] seed, GizliStore.Contact k) { synchronized (yPair) { byte[] v = yPair.get(k.id); if (v == null) { v = GizliYakin.pairKey(seed, k.pub); yPair.put(k.id, v); } return v; } }
     boolean yakinEnabled() { byte[] b = st().meta("yakin"); return b != null && b.length == 1 && b[0] == 1; }
     JSONObject yakinSet(boolean on) { st().meta("yakin", new byte[]{(byte) (on ? 1 : 0)}); yakinApply(); return yakinStatus(); }
     JSONObject yakinStatus() {
@@ -657,7 +662,7 @@ final class GizliNet {
             final java.net.ServerSocket ss = new java.net.ServerSocket(0); yServer = ss;
             final java.net.DatagramSocket rx = new java.net.DatagramSocket(null); rx.setReuseAddress(true); rx.bind(new InetSocketAddress(GizliYakin.PORT)); yRx = rx;
             try { android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE); if (wm != null) { yLock = wm.createMulticastLock("gz-yakin"); yLock.setReferenceCounted(false); yLock.acquire(); } } catch (Exception ignored) {}
-            new Thread(() -> { while (yServer == ss) { try { final Socket c = ss.accept(); new Thread(() -> yakinIn(c), "gz-y-in").start(); } catch (Exception e) { break; } } }, "gz-y-accept").start();
+            new Thread(() -> { while (yServer == ss) { try { final Socket c = ss.accept(); if (!yInSlots.tryAcquire()) { try { c.close(); } catch (Exception ignored) {} continue; } new Thread(() -> { try { yakinIn(c); } finally { yInSlots.release(); } }, "gz-y-in").start(); } catch (Exception e) { break; } } }, "gz-y-accept").start();
             new Thread(() -> { byte[] buf = new byte[2048]; while (yRx == rx) { try { java.net.DatagramPacket p = new java.net.DatagramPacket(buf, buf.length); rx.receive(p); yakinBeacon(buf.clone(), p.getLength(), p.getAddress()); } catch (Exception e) { if (yRx != rx) break; } } }, "gz-y-rx").start();
             final Thread bt = new Thread(() -> {
                 try (java.net.DatagramSocket tx = new java.net.DatagramSocket()) {
@@ -666,7 +671,7 @@ final class GizliNet {
                         if (GizliYakin.allowed(yakinEnabled(), lvl())) {
                             byte[] seed = st().seed(); byte[] me = GizliCrypto.edPublic(seed); long sl = GizliYakin.slot(System.currentTimeMillis());
                             List<byte[]> tags = new ArrayList<>();
-                            for (GizliStore.Contact k : st().contacts()) if ("ok".equals(k.state) && tags.size() < GizliYakin.MAX_TAGS) tags.add(GizliYakin.tag(GizliYakin.pairKey(seed, k.pub), sl, me));
+                            for (GizliStore.Contact k : st().contacts()) if ("ok".equals(k.state) && tags.size() < GizliYakin.MAX_TAGS) tags.add(GizliYakin.tag(yPairKey(seed, k), sl, me));
                             GizliCrypto.wipe(seed);
                             if (!tags.isEmpty()) { byte[] b = GizliYakin.beacon(ss.getLocalPort(), tags); tx.send(new java.net.DatagramPacket(b, b.length, java.net.InetAddress.getByName("255.255.255.255"), GizliYakin.PORT)); }
                         }
@@ -685,17 +690,19 @@ final class GizliNet {
         try { if (yLock != null && yLock.isHeld()) yLock.release(); } catch (Exception ignored) {}
         List<Session> near = new ArrayList<>(); synchronized (sessions) { for (List<Session> l : sessions.values()) for (Session x : l) if (x.near) near.add(x); }
         for (Session x : near) x.close();
+        synchronized (yPair) { for (byte[] v : yPair.values()) GizliCrypto.wipe(v); yPair.clear(); }
         emit("yakin", j("ok", true, "on", yakinEnabled(), "active", false));
     }
     private void yakinBeacon(byte[] b, int len, java.net.InetAddress from) {
         GizliYakin.Beacon bc = GizliYakin.parse(b, len); if (bc == null || !GizliYakin.allowed(yakinEnabled(), lvl())) return;
         if (!from.isSiteLocalAddress() && !from.isLinkLocalAddress()) return; // yalnız yerel ağ
+        if (!yLimit.allow(from.getHostAddress(), System.currentTimeMillis())) return;
         byte[] seed = st().seed(); long now = System.currentTimeMillis();
         try {
             for (GizliStore.Contact k : st().contacts()) {
                 if (!"ok".equals(k.state) || online(k.id)) continue;
                 synchronized (yLast) { Long t = yLast.get(k.id); if (t != null && now - t < 15000) continue; }
-                if (!GizliYakin.matches(bc, GizliYakin.pairKey(seed, k.pub), k.pub, now)) continue;
+                if (!GizliYakin.matches(bc, yPairKey(seed, k), k.pub, now)) continue;
                 synchronized (yLast) { yLast.put(k.id, now); }
                 final GizliStore.Contact kk = k; final int port = bc.port;
                 new Thread(() -> yakinOut(kk, from, port), "gz-y-out").start();

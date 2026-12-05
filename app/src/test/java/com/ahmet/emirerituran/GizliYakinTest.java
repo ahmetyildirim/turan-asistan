@@ -88,4 +88,12 @@ public class GizliYakinTest {
     @Test public void torOturumuylaKarismaz() throws Exception {
         assertFalse(Arrays.equals(GizliHandshake.magic(GizliYakin.DOMAIN), new byte[]{'G', 'Z', '1', 1}));
     }
+    @Test public void denetimIsaretSeliSinirlanir() {
+        GizliYakin.Limiter l = new GizliYakin.Limiter(1000, 20);
+        assertTrue(l.allow("10.0.0.2", 0)); assertFalse("aynı kaynak 1 sn içinde", l.allow("10.0.0.2", 500));
+        assertTrue(l.allow("10.0.0.2", 1500));
+        int ok = 0; for (int i = 0; i < 100; i++) if (l.allow("10.0.1." + i, 3000)) ok++;
+        assertEquals("saniyede en çok 20", 20, ok);
+        assertTrue("sonraki saniye yeniden", l.allow("10.0.9.9", 4100));
+    }
 }

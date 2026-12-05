@@ -513,7 +513,7 @@
         if (groups[k].indexOf(codes[p.wd]) >= 0) first = p;
       }
       ['arz', 'not'].forEach(function (t) {
-        if (!sch[k][t]) return;
+        if (!sch[k][t] || !/^\d{1,2}:\d{2}$/.test(sch[k][t])) return; // denetim: HTML/URL’ye yalnız SS:DD girer
         var hm = sch[k][t].replace(':', '') + '00';
         var dt = first.y + String(first.m).padStart(2, '0') + String(first.d).padStart(2, '0') + 'T' + hm;
         var title = t === 'arz' ? 'Turan: Arz saati' : 'Turan: Not alma saati';
@@ -557,7 +557,7 @@
       var first = null;
       for (var i = 0; i < 8 && !first; i++) { var p = Sched.istParts(new Date(Date.now() + i * 86400000)); if (groups[k].indexOf(codes[p.wd]) >= 0) first = p; }
       ['arz', 'not'].forEach(function (t) {
-        if (!sch[k][t]) return;
+        if (!sch[k][t] || !/^\d{1,2}:\d{2}$/.test(sch[k][t])) return; // denetim: HTML/URL’ye yalnız SS:DD girer
         var d = first.y + String(first.m).padStart(2, '0') + String(first.d).padStart(2, '0');
         var hm = sch[k][t].split(':'), end = new Date(Date.UTC(2000, 0, 1, +hm[0], +hm[1] + 10));
         var e = String(end.getUTCHours()).padStart(2, '0') + String(end.getUTCMinutes()).padStart(2, '0');
