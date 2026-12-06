@@ -44,7 +44,7 @@ public class ManifestSign {
             }
             case "verify": { // verify - <msgdosya> <sigjsondosya> <edPubHex> <slhPubHex>  (gizli anahtar gerekmez)
                 byte[] m = Files.readAllBytes(Paths.get(a[2])); String j = new String(Files.readAllBytes(Paths.get(a[3])), "UTF-8");
-                String edh = j.replaceAll("(?s).*\"ed\":\"([0-9a-f]+)\".*", "$1"), sl = j.replaceAll("(?s).*\"slh\":\"([A-Za-z0-9+/=]+)\".*", "$1");
+                String edh = j.replaceAll("(?s).*\"ed\"\\s*:\\s*\"([0-9a-f]+)\".*", "$1"), sl = j.replaceAll("(?s).*\"slh\"\\s*:\\s*\"([A-Za-z0-9+/=]+)\".*", "$1");
                 boolean e = Ed25519.verify(Hex.decode(edh), 0, Hex.decode(a[4]), 0, m, 0, m.length);
                 SLHDSASigner v = new SLHDSASigner(); v.init(false, new SLHDSAPublicKeyParameters(P, Hex.decode(a[5])));
                 boolean sv = v.verifySignature(m, Base64.decode(sl));

@@ -7,7 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.7.0 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub; gizli cüzdan, YALNIZ TEST AĞI, Monero gönderimi test edilmedi) sha256 `e9db550da5b9a561e94d68a21b26a038aa12ef5f2d07d37bd67ab489086ecc65` | [turan-asistan-1.7.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.7.0/turan-asistan-1.7.0-arm64.apk) |
+| v1.8.0 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub; hibrit kuantum direnci, K-1 düzeltmesi, güvenlik denetimi, YALNIZ TEST AĞI) 150113674 bayt sha256 `7f75fcde7ab686e91641ff33cd3fdb45d51e48944f28954a91b44aa3cdc4c000` sha384 `e2b3283fad830f1fb583ebca6206f8bedddffa18881fa5f775e880d9978d4b54b0e5c921472774dfb6b43176affbafe7` | [turan-asistan-1.8.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0-arm64.apk) |
+| v1.8.0 tam APK (elle kurulum için; GitHub) 285432153 bayt sha256 `7b8ca2ecce848fa551f815e7e3a8eddee254458f080731798dfe02c5ab6fb6c7` | [turan-asistan-1.8.0.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0.apk) |
+| v1.8.0 Linux AppImage (x86_64, manifeste GİRMEZ) 99051086 bayt sha256 `521d9b2271cb4f576fa7c4b5fe443164c26e67cbaf8c8d151d3e0f3896d04899` | `1Ezv3KXagUlGq6BlwRPtFcQK9G6ML-pj6` |
+| v1.7.0 arm64 APK (önceki; GitHub; gizli cüzdan, YALNIZ TEST AĞI) sha256 `e9db550da5b9a561e94d68a21b26a038aa12ef5f2d07d37bd67ab489086ecc65` | [turan-asistan-1.7.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.7.0/turan-asistan-1.7.0-arm64.apk) |
 | v1.7.0 tam ARM APK (elle kurulum için; GitHub) sha256 `14de0b8138edbb3e8ddfec0055c903de520313d8b5ce1efee2ceda57e75dc1f5` | [turan-asistan-1.7.0.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.7.0/turan-asistan-1.7.0.apk) |
 | v1.7.0 Linux AppImage (x86_64, manifeste GİRMEZ) | `1-2cn8rmIcSntMQYYEzAtf14EQZbP-VUa` |
 | v1.6.0 arm64 APK (önceki; GitHub; TUR-15: muhabere usulleri, KAPI, yakın muhabere, devir-teslim, güvenlik denetimi) | [turan-asistan-1.6.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.6.0/turan-asistan-1.6.0-arm64.apk) |
@@ -48,13 +51,16 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 
 ## Manifest biçimi
 ```json
-{ "versionCode": 5, "versionName": "1.3.0",
-  "apkUrl": "https://drive.usercontent.google.com/download?id=<APK_ID>&export=download&confirm=t",
-  "size": 11214005, "sha256": "<apk sha256>", "notes": "• Yenilik 1\n• Yenilik 2" }
+{ "versionCode": 19, "versionName": "1.8.0",
+  "apkUrl": "https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0-arm64.apk",
+  "size": 150113674, "sha256": "<apk sha256>", "sha384": "<apk sha384>",
+  "notes": "• Yenilik 1\n• Yenilik 2",
+  "msig": { "ed": "<ed25519 imzası, hex>", "slh": "<SLH-DSA-SHA2-256s imzası, base64>" } }
 ```
-- Uygulama `versionCode` kendi sürümünden büyükse onay sorar, APK'yı indirir; **boyut, SHA-256, paket adı, sürüm ve imza sertifikası** tutmazsa kurmaz.
-- `apkUrl` herhangi bir https adresi olabilir; varsayılan olarak aynı klasördeki **arm64 (küçük) APK**.
-- v1.5.3 APK'ları (arm64 135,9 MB, tam 230,5 MB) Drive bağlayıcısının 100 MB tavanını aşıyor; onaylı devamlı yükleme yolu olmadı. Güncelleyici `apkUrl` olarak genel GitHub release varlık adresini kullanır (arm64). AppImage (99,0 MB) Drive klasöründedir.
+- Uygulama `versionCode` kendi sürümünden büyükse onay sorar, APK'yı indirir; **boyut, SHA-256, (v1.8.0+ SHA-384), paket adı, sürüm ve imza sertifikası** tutmazsa kurmaz.
+- v1.8.0+ (vc≥19): manifest **Ed25519 + SLH-DSA-SHA2-256s** ile hibrit imzalanır (`tools/sign-manifest.sh`); iki imza da geçerli değilse güncelleme reddedilir. Gizli anahtarlar `/home/box/turan-keys/` (0600) altındadır, depoda yoktur, asla yazdırılmaz.
+- `apkUrl` herhangi bir https adresi olabilir; varsayılan olarak GitHub'daki **arm64 (küçük) APK**.
+- v1.5.3'ten beri APK'lar Drive bağlayıcısının 100 MB tavanını aşıyor; güncelleyici `apkUrl` olarak genel GitHub release varlık adresini kullanır (arm64). AppImage (~99 MB) Drive klasöründedir (manifeste girmez).
 
 ## Yeni sürüm adımları (HER sürümde hepsi)
 Ön koşul: `/workspace/turan-android` içinde imza bilgisi `keystore.properties` dosyasında (git'e girmez; örnek: `keystore.properties.example`) ya da `TURAN_*` ortam değişkenlerinde. Anahtar dosyası `turan-release.keystore` da git'e girmez. **Anahtar dosyası kaybolursa güncelleme zinciri kırılır**; yedeğini sakla, parolasını kimseyle paylaşma, hiçbir dosyaya/rapora yazma.
@@ -67,9 +73,9 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
    Aynı komut sonunda `tools/build-desktop.sh X.Y.Z` ile **Linux AppImage**'ı da üretir (→ `/workspace/TuranAsistan-X.Y.Z-x86_64.AppImage`, sürüm `desktop/package.json` + `preload.js`'te eşitlenir) ve xvfb ile duman testi yapıp `/workspace/turan-linux-screenshot.png` alır. Yalnız masaüstü: `tools/build-desktop.sh X.Y.Z`; atlamak için `DESKTOP=0`.
    (Elle: `./gradlew assembleRelease` ve `./gradlew assembleRelease -Parm64 -Pslim`; kontrol `aapt dump badging` ve `apksigner verify --print-certs` → sertifika `1b04bcc7…b432`.)
 3. APK'ları Drive'daki “Turan Asistan Güncelleme” klasörüne yükle (Grok Bot: `UploadFile`, folderId yukarıda). Yeni APK'ların Drive kimliklerini not et ve yukarıdaki tabloya yaz. **AppImage'ı da aynı klasöre yükle** (UploadFile sınırı 100 MB; şu an ~99 MB — büyürse `desktop/package.json` → `electronLanguages`'ı daralt). AppImage `turan-guncelleme.json` manifestine **eklenmez** (manifest yalnız Android içindir).
-4. Manifest metnini üret: `tools/make-manifest.sh /workspace/turan-asistan-X.Y.Z-arm64.apk <APK_ID> "• yenilik 1\n• yenilik 2" > /tmp/turan-guncelleme.json`
-5. Manifesti **yerinde** güncelle (kimlik değişmez): Grok Bot → `user-Google-drive.update_file_content` (fileId `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86`, contentMimeType `application/json`). Elle: Drive'da dosyaya sağ tık → Dosya bilgileri → *Sürümleri yönet* → *Yeni sürüm yükle* (aynı kimliği korur). **Yeni bir dosya yükleyip eskisini silme** — kimlik değişir ve eski uygulamalar güncellemeyi bulamaz.
-6. Doğrula: `tools/check-update.sh` → manifest JSON, APK boyutu/SHA-256 TAMAM, sertifika aynı.
+4. Manifest metnini üret, `apkUrl`'i GitHub arm64 adresine çevir, imzala: `tools/make-manifest.sh /workspace/turan-asistan-X.Y.Z-arm64.apk X "• yenilik 1\n• yenilik 2" > /tmp/turan-guncelleme.json` sonra `tools/sign-manifest.sh /tmp/turan-guncelleme.json /workspace/turan-asistan-X.Y.Z-arm64.apk` (sha384 + msig ekler).
+5. Manifesti **yerinde** güncelle (kimlik değişmez): Grok Bot → `user-Google-drive.update_file_content` (fileId `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86`, contentMimeType `application/json`). Elle: Drive'da dosyaya sağ tık → Dosya bilgileri → *Sürümleri yönet* → *Yeni sürüm yükle* (aynı kimliği korur). **Yeni bir dosya yükleyip eskisini silme** — kimlik değişir ve eski uygulamalar güncellemeyi bulamaz. Manifesti imzasız veya eksik varlıkla yayımlama.
+6. Doğrula: `tools/check-update.sh` → manifest JSON, APK boyutu/SHA-256/(vc≥19 SHA-384 + hibrit imza) TAMAM, sertifika aynı.
 7. GitHub'a yayınla (depo: https://github.com/ahmetyildirim/turan-asistan):
    ```bash
    tools/release.sh --publish X.Y.Z "• yenilik 1
@@ -98,6 +104,12 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 - Preload yalnız `window.TuranDesktop = {platform, version}` verir; Android köprüsü (`TuranNative`) yoktur. Web arayüzü `html.desktop` sınıfıyla Android'e özgü bölümleri gizler, “Linux sürümünde desteklenmiyor” notunu gösterir (web kaynağında `D`/`NA` değişkenleri, `.desktop-only`/`.desktop-hide` sınıfları).
 - Kutuda FUSE yoktur: test `APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a … --no-sandbox` ile yapılır. `TURAN_SCREENSHOT=/yol.png TURAN_QUIT=1` ortam değişkenleri ekran görüntüsü alıp çıkar; `TURAN_DEBUG=1` tüm web konsolunu yazar (hatalar her zaman yazılır).
 - İmza yoktur (AppImage imzası gerekmez); güncelleyici yoktur.
+
+## 1.8.0 notu (kuantum direnci + denetim, t109u)
+- Hibrit PQ: X25519+ML-KEM-768, Ed25519+ML-DSA-65, manifest Ed25519+SLH-DSA-SHA2-256s, Argon2id, oturum içi anahtar yenileme, indirgeme koruması. Kütüphane: BouncyCastle 1.87. Ayrıntı: `docs/guvenlik-denetimi-1.8.0.md`.
+- **K-1 (KRİTİK, 1.7.0):** Yakın muhabere sıfır anahtarla şifreleniyordu; düzeltildi. 1.7.0 kullanıcıları hemen güncellemeli.
+- Manifest 1.8.0 / vc 19, `apkUrl` GitHub v1.8.0 arm64; `check-update.sh` sha256+sha384+imza+sertifika geçti (`ed25519=true slhdsa=true`). AppImage Drive `1Ezv3KXagUlGq6BlwRPtFcQK9G6ML-pj6` (anonim indirme sha256 doğrulandı). APK'lar bu adımda Drive'a yüklenmedi.
+- Cüzdan hâlâ **YALNIZ TEST AĞI**.
 
 ## 1.5.4 notu (TUR-9)
 - 1.5.3 arm64 APK'sı `-Pslim` (R8) ile derlendiğinde sherpa-onnx sınıfları yeniden adlandırıldı; yerel kod `OfflineTtsModelConfig`'i bulamayıp açılışta SIGABRT verdi. Tam APK etkilenmedi.

@@ -18,7 +18,7 @@ if m['versionCode'] >= 19:  # v1.8.0+: sha384 + hibrit imza zorunlu
     ok = ok and m.get('sha384') == hashlib.sha384(b).hexdigest() and 'msig' in m
     print('sha384:', 'TAMAM' if m.get('sha384') == hashlib.sha384(b).hexdigest() else 'HATA')
     s = "TURANMAN1|%d|%s|%s|%d|%s|%s|%s" % (m["versionCode"], m["versionName"], m["apkUrl"], m["size"], m["sha256"].lower(), m.get("sha384", "").lower(), hashlib.sha384(m.get("notes", "").encode()).hexdigest())
-    open('/tmp/turan-manifest.msg', 'wb').write(s.encode()); json.dump(m.get('msig', {}), open('/tmp/turan-manifest.sig', 'w'))
+    open('/tmp/turan-manifest.msg', 'wb').write(s.encode()); json.dump(m.get('msig', {}), open('/tmp/turan-manifest.sig', 'w'), separators=(',', ':'))  # ManifestSign sıkı JSON bekler
 sys.exit(0 if ok else 1)
 PY
 if python3 -c "import json,sys; sys.exit(0 if json.load(open('/tmp/turan-manifest.json'))['versionCode']>=19 else 1)"; then
