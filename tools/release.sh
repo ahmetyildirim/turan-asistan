@@ -84,6 +84,16 @@ need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/on
         b"Lorg/bouncycastle/crypto/signers/SLHDSASigner;", b"Lorg/bouncycastle/crypto/generators/Argon2BytesGenerator;",
         b"Lcom/ahmet/emirerituran/GizliPQ;", b"Lcom/ahmet/emirerituran/GizliKdf;", b"Lcom/ahmet/emirerituran/ManifestSig;"]
 miss = [n.decode() for n in need if n not in dex]
+# v1.8.0 D-6: üçüncü taraf yerel ikililer sabit sha256 ile (third_party/monerujo/NOTICE.md)
+import hashlib
+PIN = {"arm64-v8a/libmonerujo.so": "e8f95ce80e1adec53f6efa78d39280f648b19119c79368b72a7d5e6446d7c80c",
+       "armeabi-v7a/libmonerujo.so": "4bf3f325d1809715a389aa4603d02b6a3c7a864103b47cdc547852b104e85498",
+       "x86_64/libmonerujo.so": "b6061aaa20ff8f3b2b8f58eba8cf330111e943d484174e8832443fb6f88521e8",
+       "arm64-v8a/libc++_shared.so": "cbf48c05fd429d280da9947a3e59623bc2918a4522e47335330b3fac8bc4c4e1",
+       "armeabi-v7a/libc++_shared.so": "2eea1a2b0a983dc53ff1caf994789c7c37046c9e22c50e503b8f001bc764a688",
+       "x86_64/libc++_shared.so": "73554239dda5ee6589ac66b341067a0a4ea1b646298d9e3349ff632b44a37573"}
+for k, h in PIN.items():
+    if "lib/" + k in z.namelist() and hashlib.sha256(z.read("lib/" + k)).hexdigest() != h: miss.append("sha256 uyuşmuyor: lib/" + k)
 miss += [l for l in ("lib/arm64-v8a/libmonerujo.so", "lib/arm64-v8a/libc++_shared.so", "lib/arm64-v8a/libbdkffi.so", "lib/arm64-v8a/libjnidispatch.so") if l not in z.namelist()]
 if "lib/arm64-v8a/libturan_llm.so" not in z.namelist(): miss.append("lib/arm64-v8a/libturan_llm.so")
 else:

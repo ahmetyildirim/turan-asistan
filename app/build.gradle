@@ -71,6 +71,9 @@ android {
         }
         // Yerel kütüphaneleri sıkıştırarak paketle (APK küçülür, kurulumda açılır)
         jniLibs { useLegacyPackaging project.hasProperty('slim') }
+        // v1.8.0 D-6 tedarik zinciri: monerujo ikilileri resmi sürümden BAYT BAYT aynı paketlenir (AGP strip etmez),
+        // böylece APK içindeki sha256 third_party/monerujo/NOTICE.md sabitleriyle doğrulanabilir (tools/release.sh)
+        packagingOptions.jniLibs.keepDebugSymbols += ['**/libmonerujo.so', '**/libc++_shared.so']
     }
     lint { checkReleaseBuilds false; abortOnError false }
 }
