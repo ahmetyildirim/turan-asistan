@@ -90,6 +90,8 @@ public class Updater {
         new Thread(() -> {
             JSONObject m = null; String err = null;
             try { m = fetchManifest(); } catch (Exception e) { err = e.getMessage(); }
+            // v1.8.0: daha yeni sürüm öneren manifest hibrit imzalı olmalı (Ed25519 + SLH-DSA); değilse güncelleme önerilmez
+            if (m != null && m.optInt("versionCode", 0) > currentCode(a)) { String why = ManifestSig.check(m); if (why != null) { m = null; err = "Güncelleme bilgisinin imzası doğrulanamadı (" + why + "). Güvenlik nedeniyle güncelleme yapılmadı."; } }
             final JSONObject man = m; final String error = err;
             Store.prefs(a).edit().putLong("updLastCheck", System.currentTimeMillis()).putInt("updResultFor", currentCode(a)).apply();
             UI.post(() -> {
@@ -198,13 +200,13 @@ public class Updater {
                 String type = String.valueOf(con.getContentType());
                 if (type.contains("text/html")) throw new IOException("Drive APK yerine bir web sayfası döndürdü (dosya herkese açık değil ya da bağlantı hatalı).");
                 long total = con.getContentLengthLong() > 0 ? con.getContentLengthLong() : expected;
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                MessageDigest md = MessageDigest.getInstance("SHA-256"), md384 = MessageDigest.getInstance("SHA-384");
                 long done = 0; int lastPct = -1;
                 try (InputStream in = con.getInputStream(); OutputStream os = new FileOutputStream(out)) {
                     byte[] buf = new byte[64 * 1024]; int n;
                     while ((n = in.read(buf)) > 0) {
                         if (cancelled[0]) throw new IOException("İptal edildi");
-                        os.write(buf, 0, n); md.update(buf, 0, n); done += n;
+                        os.write(buf, 0, n); md.update(buf, 0, n); md384.update(buf, 0, n); done += n;
                         final int pct = total > 0 ? (int) (done * 100 / total) : 0;
                         final long d2 = done;
                         if (pct != lastPct) {
@@ -216,6 +218,8 @@ public class Updater {
                 con.disconnect();
                 if (expected > 0 && done != expected) throw new IOException("Dosya boyutu tutmuyor (" + done + " / " + expected + ")");
                 if (!sha.isEmpty() && !sha.equals(hex(md.digest()))) throw new IOException("Dosya doğrulaması (SHA-256) başarısız");
+                String sha384 = man.optString("sha384", "").trim().toLowerCase();
+                if (sha384.isEmpty() || !sha384.equals(hex(md384.digest()))) throw new IOException("Dosya doğrulaması (SHA-384) başarısız");
                 verifyApk(a, out, vc);
             } catch (Exception e) {
                 err = e.getMessage();

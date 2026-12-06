@@ -100,8 +100,9 @@ final class GizliPQ {
             byte[] sig = b64(pqsigB64); return sig != null && dsaVerify(dsa, msg, sig);
         } catch (SecurityException e) { return false; }
     }
-    static byte[] b64(String s) {
-        if (s == null || s.isEmpty() || s.length() > 8192 || !s.matches("[A-Za-z0-9+/=]+")) return null;
+    static byte[] b64(String s) { return b64(s, 8192); }
+    static byte[] b64(String s, int maxLen) {
+        if (s == null || s.isEmpty() || s.length() > maxLen || !s.matches("[A-Za-z0-9+/=]+")) return null;
         try { return Base64.decode(s); } catch (Exception e) { return null; }
     }
 
