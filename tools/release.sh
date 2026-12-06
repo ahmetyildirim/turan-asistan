@@ -46,6 +46,12 @@ tools/fetch-llama-cpp.sh
 G="./gradlew --no-daemon -q -Pvn=$V -Pvc=$VC"
 # v1.7.0: cüzdan YALNIZ TEST AĞI — ana ağ ve emülatör test SOCKS'u sürüm derlemesinde kapalı olmalı
 grep -qsE '^[^#]*walletTestSocks|^[^#]*walletMainnet' gradle.properties ~/.gradle/gradle.properties && { echo "HATA: gradle.properties cüzdan test/mainnet bayrağı içeriyor"; exit 1; }
+# v1.8.0: BouncyCastle tek sürüm (1.87) olmalı — eski 1.72 geri gelirse ML-KEM/ML-DSA yok
+BCD=$(./gradlew -q app:dependencies --configuration releaseRuntimeClasspath 2>/dev/null | grep -oE "org.bouncycastle:[a-z0-9-]+:[0-9.]+( -> [0-9.]+)?" || true)
+grep -q "bcprov-jdk15to18:1.87" <<<"$BCD" || { echo "HATA: bcprov 1.87 bulunamadı"; exit 1; }
+grep -vE "1\.87$" <<<"$BCD" | grep -v " -> 1.87" | grep -q . && { echo "HATA: BouncyCastle 1.87 dışı sürüm"; exit 1; }
+# v1.8.0: manifest imza anahtarları depoda olamaz
+git ls-files | grep -E "turan-keys|manifest-.*\.key$" && { echo "HATA: imza anahtarı depoda"; exit 1; }
 walletcheck() { local B=app/build/generated/source/buildConfig/release/com/ahmet/emirerituran/BuildConfig.java
   grep -q 'WALLET_MAINNET = false;' "$B" && grep -q 'WALLET_TEST_SOCKS = 0;' "$B" || { echo "HATA: BuildConfig cüzdan bayrakları güvensiz"; grep WALLET "$B"; exit 1; }; }
 $G assembleRelease;                walletcheck; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V.apk"
@@ -72,7 +78,11 @@ need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/on
         b"yakinSet", b"yakinStatus", b"devirNew", b"devirOld", b"devirDecide",
         # v1.7.0: gizli cüzdan (köprü adları, BDK/JNA, monerujo JNI modeli)
         b"Lcom/ahmet/emirerituran/CuzdanServis;", b"Lcom/ahmet/emirerituran/CuzdanXmr;", b"Lcom/ahmet/emirerituran/CuzdanEth;", b"Lcom/ahmet/emirerituran/GizliActivity$Cuzdan;",
-        b"Lorg/bitcoindevkit/", b"Lcom/m2049r/xmrwallet/model/Wallet;", b"Lcom/m2049r/xmrwallet/model/WalletManager;", b"createWalletFromKeysJ"]
+        b"Lorg/bitcoindevkit/", b"Lcom/m2049r/xmrwallet/model/Wallet;", b"Lcom/m2049r/xmrwallet/model/WalletManager;", b"createWalletFromKeysJ",
+        # v1.8.0 hibrit PQ (BouncyCastle 1.87): ML-KEM-768, ML-DSA-65, SLH-DSA (manifest), Argon2id + uygulama sınıfları
+        b"Lorg/bouncycastle/crypto/kems/MLKEMGenerator;", b"Lorg/bouncycastle/crypto/kems/MLKEMExtractor;", b"Lorg/bouncycastle/crypto/signers/MLDSASigner;",
+        b"Lorg/bouncycastle/crypto/signers/SLHDSASigner;", b"Lorg/bouncycastle/crypto/generators/Argon2BytesGenerator;",
+        b"Lcom/ahmet/emirerituran/GizliPQ;", b"Lcom/ahmet/emirerituran/GizliKdf;", b"Lcom/ahmet/emirerituran/ManifestSig;"]
 miss = [n.decode() for n in need if n not in dex]
 miss += [l for l in ("lib/arm64-v8a/libmonerujo.so", "lib/arm64-v8a/libc++_shared.so", "lib/arm64-v8a/libbdkffi.so", "lib/arm64-v8a/libjnidispatch.so") if l not in z.namelist()]
 if "lib/arm64-v8a/libturan_llm.so" not in z.namelist(): miss.append("lib/arm64-v8a/libturan_llm.so")
