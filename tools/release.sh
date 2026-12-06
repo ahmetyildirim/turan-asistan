@@ -44,8 +44,12 @@ grep -q "?: '$VC') as int" app/build.gradle && grep -q "?: '$V') as String" app/
 tools/sync-web.sh
 tools/fetch-llama-cpp.sh
 G="./gradlew --no-daemon -q -Pvn=$V -Pvc=$VC"
-$G assembleRelease;                cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V.apk"
-$G assembleRelease -Parm64 -Pslim; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V-arm64.apk"
+# v1.7.0: cüzdan YALNIZ TEST AĞI — ana ağ ve emülatör test SOCKS'u sürüm derlemesinde kapalı olmalı
+grep -qsE '^[^#]*walletTestSocks|^[^#]*walletMainnet' gradle.properties ~/.gradle/gradle.properties && { echo "HATA: gradle.properties cüzdan test/mainnet bayrağı içeriyor"; exit 1; }
+walletcheck() { local B=app/build/generated/source/buildConfig/release/com/ahmet/emirerituran/BuildConfig.java
+  grep -q 'WALLET_MAINNET = false;' "$B" && grep -q 'WALLET_TEST_SOCKS = 0;' "$B" || { echo "HATA: BuildConfig cüzdan bayrakları güvensiz"; grep WALLET "$B"; exit 1; }; }
+$G assembleRelease;                walletcheck; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V.apk"
+$G assembleRelease -Parm64 -Pslim; walletcheck; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V-arm64.apk"
 for f in "$OUT/turan-asistan-$V.apk" "$OUT/turan-asistan-$V-arm64.apk"; do
   # Çıktı önce değişkene alınır: "| grep -q" erken çıkınca pipefail altında SIGPIPE yanlış hata veriyordu
   BADGE=$("$BT/aapt" dump badging "$f"); grep -q "versionCode='$VC' versionName='$V'" <<<"$BADGE" || { echo "Sürüm tutmuyor: $f"; exit 1; }
@@ -65,8 +69,12 @@ need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/on
         b"Lcom/ahmet/emirerituran/GizliDevirRun;", b"Lnet/freehaven/tor/control/GzControl;", b"ONION_CLIENT_AUTH_ADD", b"ClientAuthV3",
         b"msgAction", b"groupMsgAction", b"submitDraft", b"sendGroupPrio", b"gizliGeriCek", b"sendEx", b"sendGroupEx", b"forward",
         b"courierExport", b"courierImport", b"aigSend", b"aigSave", b"aigStatus", b"kapiInvite", b"kapiJoin", b"kapiDoor", b"kapiSet", b"kapiStatus",
-        b"yakinSet", b"yakinStatus", b"devirNew", b"devirOld", b"devirDecide"]
+        b"yakinSet", b"yakinStatus", b"devirNew", b"devirOld", b"devirDecide",
+        # v1.7.0: gizli cüzdan (köprü adları, BDK/JNA, monerujo JNI modeli)
+        b"Lcom/ahmet/emirerituran/CuzdanServis;", b"Lcom/ahmet/emirerituran/CuzdanXmr;", b"Lcom/ahmet/emirerituran/CuzdanEth;", b"Lcom/ahmet/emirerituran/GizliActivity$Cuzdan;",
+        b"Lorg/bitcoindevkit/", b"Lcom/m2049r/xmrwallet/model/Wallet;", b"Lcom/m2049r/xmrwallet/model/WalletManager;", b"createWalletFromKeysJ"]
 miss = [n.decode() for n in need if n not in dex]
+miss += [l for l in ("lib/arm64-v8a/libmonerujo.so", "lib/arm64-v8a/libc++_shared.so", "lib/arm64-v8a/libbdkffi.so", "lib/arm64-v8a/libjnidispatch.so") if l not in z.namelist()]
 if "lib/arm64-v8a/libturan_llm.so" not in z.namelist(): miss.append("lib/arm64-v8a/libturan_llm.so")
 else:
     so = z.read("lib/arm64-v8a/libturan_llm.so")
