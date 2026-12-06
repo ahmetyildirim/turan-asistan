@@ -14,6 +14,7 @@ public class DenetimKurallariTest {
     @Test public void o3_cuzdanDosyalariYedegeGirmez() throws Exception {
         String s = rd(J + "CuzdanServis.java");
         assertTrue(s.contains("getNoBackupFilesDir(), \"cuzdan\""));
+        assertTrue("kilit açılınca taşıma", s.split("O-3: kilit açılınca", -1).length - 1 >= 2);
         assertFalse("cüzdan yalnız taşıma için eski konuma bakabilir", s.contains("File d = new File(ctx.getFilesDir(), \"cuzdan\"); d.mkdirs();"));
         for (String x : new String[]{"src/main/res/xml/backup_rules.xml", "src/main/res/xml/extraction_rules.xml"}) {
             String r = rd(x); assertTrue(x, r.contains("path=\"cuzdan/\"")); assertTrue(x, r.contains("gizli.xml"));

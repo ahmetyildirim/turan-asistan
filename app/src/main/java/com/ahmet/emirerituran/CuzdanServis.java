@@ -164,7 +164,7 @@ final class CuzdanServis {
             st().meta(M_BOX, CuzdanKasa.seal(sec, deviceKey(), pin));
             if (st().meta(M_BIO) != null) { st().metaDel(M_BIO); bioReset = true; }
         }
-        mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch();
+        mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch(); try { walletDir(); } catch (Exception ignored) {} // O-3: kilit açılınca eski konumdan taşı
         return bioReset ? j("ok", true, "note", "Kasa Argon2id'ye yükseltildi; biyometrik açmayı yeniden etkinleştirin.") : j("ok", true);
     }
     /** PIN'i yeniden doğrula (gönderim onayı). */
@@ -211,7 +211,7 @@ final class CuzdanServis {
             byte[] w = st().meta(M_BIO); byte[] pk = c.doFinal(java.util.Arrays.copyOfRange(w, 12, w.length));
             byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), null, pk); GizliCrypto.wipe(pk);
             if (sec == null) return j("ok", false, "error", "Biyometrik anahtar geçersiz; PIN kullanın.");
-            mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch();
+            mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch(); try { walletDir(); } catch (Exception ignored) {} // O-3: kilit açılınca eski konumdan taşı
             return j("ok", true);
         } catch (Exception e) { return j("ok", false, "error", "Biyometrik doğrulama başarısız; PIN kullanın."); }
     }
