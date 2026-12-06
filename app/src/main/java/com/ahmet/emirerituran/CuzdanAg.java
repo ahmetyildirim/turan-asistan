@@ -57,6 +57,14 @@ final class CuzdanAg {
         } finally { try { s.close(); } catch (Exception ignored) {} }
     }
     /** Yalnız birim/regtest testleri için: Tor'un kendisi yerel adrese gitmez; gerçek uygulamada RPC ayarı bu adları reddeder. */
+    /** Ayar doğrulaması (bağlanmadan): null = geçerli. post() ile aynı kurallar. */
+    static String urlError(String url) {
+        URI u; try { u = new URI(url); } catch (Exception e) { return "RPC adresi geçersiz."; }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT), host = u.getHost();
+        if (host == null || !host.matches("[A-Za-z0-9.-]{1,253}") || !(scheme.equals("http") || scheme.equals("https")) || u.getUserInfo() != null) return "RPC adresi geçersiz.";
+        if (scheme.equals("http") && !host.endsWith(".onion") && !isLocalTest(host)) return "Clearnet RPC yalnız https ile (onion adresleri http olabilir).";
+        return null;
+    }
     static boolean isLocalTest(String host) { return host.equals("127.0.0.1") || host.equals("localhost"); }
 
     static void socks5(DataInputStream in, OutputStream o, String host, int port, String user) throws IOException {

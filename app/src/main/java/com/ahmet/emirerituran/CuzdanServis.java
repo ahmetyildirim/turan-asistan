@@ -1,0 +1,456 @@
+package com.ahmet.emirerituran;
+
+import android.content.Context;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.security.KeyStore;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/**
+ * v1.7.0 Gizli Hat cüzdanı (YALNIZ TEST AĞLARI: Monero stagenet, Bitcoin testnet/signet, Ethereum Sepolia). Saklamasız, yalnız cihazda.
+ * - Tohum (BIP39) CuzdanKasa kutusunda: anahtar = HKDF(cihaz anahtarı ‖ PIN anahtarı). Cihaz anahtarı GizliStore meta'sında
+ *   (Android Keystore'daki gizli_kek ile sarılı DEK altında). Biyometri: kimlik doğrulamaya bağlı Keystore anahtarı PIN anahtarını sarar.
+ * - Tüm ağ trafiği yalnız gömülü Tor SOCKS üzerinden (CuzdanAg / BDK socks5 / wallet2 proxy). Karartma: SİYAH kapalı, KIRMIZI yalnız kullanıcı başlatınca.
+ * - Anahtar, tohum ve adresler asla günlüğe yazılmaz. Arka planda eşitleme yok.
+ */
+final class CuzdanServis {
+    static final String M_DEV = "w.dev", M_BOX = "w.box", M_BIO = "w.bio", M_ST = "w.st", BIO_ALIAS = "gz_cuzdan_bio";
+    static final String PREFIX = "GZW1:";
+    static final long LOCK_MS = 5 * 60 * 1000L;
+    interface Ui { void event(String type, JSONObject d); }
+
+    private static CuzdanServis inst;
+    static synchronized CuzdanServis get(Context c) { if (inst == null) inst = new CuzdanServis(c.getApplicationContext()); return inst; }
+
+    final Context ctx;
+    volatile Ui ui;
+    private final ExecutorService ex = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gz-cuzdan"); t.setDaemon(true); return t; });
+    // oturum (yalnız bellek)
+    private String mnemonic; private long lastUse; private String pendingWords;
+    private CuzdanBdk btc; private CuzdanXmr.Wallet xmr;
+    private Pend pend;
+    static final class Pend { String coin; String to; BigInteger amount, fee; long cid; CuzdanBdk.Prepared btc; CuzdanXmr.Pending xmr; CuzdanEth.Tx eth; String txt; }
+
+    private CuzdanServis(Context c) {
+        ctx = c;
+        if (BuildConfig.WALLET_MAINNET || CuzdanAdres.MAINNET) throw new IllegalStateException("Ana ağ bu sürümde kapalı");
+    }
+
+    // ---------------- durum / ayarlar ----------------
+    private GizliStore st() { return GizliStore.get(ctx); }
+    synchronized JSONObject state() {
+        try { byte[] b = st().meta(M_ST); if (b != null) return new JSONObject(new String(b, "UTF-8")); } catch (Exception ignored) {}
+        return new JSONObject();
+    }
+    synchronized void save(JSONObject s) { try { st().meta(M_ST, s.toString().getBytes("UTF-8")); } catch (Exception ignored) {} }
+    static JSONObject j(Object... kv) { return GizliNet.j(kv); }
+    static JSONObject sub(JSONObject o, String k) { JSONObject r = o.optJSONObject(k); if (r == null) { r = new JSONObject(); try { o.put(k, r); } catch (Exception ignored) {} } return r; }
+
+    JSONObject settings() {
+        JSONObject s = sub(state(), "set");
+        return j("btcNet", s.optString("btcNet", "testnet"), "electrum", s.optString("electrum", "ssl://electrum.blockstream.info:60002"),
+                "ethRpc", s.optString("ethRpc", "https://ethereum-sepolia-rpc.publicnode.com"), "xmrNode", s.optString("xmrNode", ""));
+    }
+    synchronized JSONObject setSetting(String k, String v) {
+        String e = null; v = v == null ? "" : v.trim();
+        switch (k) {
+            case "btcNet": try { CuzdanBdk.network(v); } catch (Exception x) { e = x.getMessage(); } break;
+            case "electrum": e = CuzdanBdk.urlError(v); break;
+            case "ethRpc": e = CuzdanAg.urlError(v); break;
+            case "xmrNode": e = v.isEmpty() ? null : CuzdanXmr.nodeError(v); break;
+            default: e = "Bilinmeyen ayar";
+        }
+        if (e != null) return j("ok", false, "error", e);
+        JSONObject s = state(); try { sub(s, "set").put(k, v); } catch (Exception ignored) {} save(s);
+        if ("btcNet".equals(k)) closeBtc();
+        return j("ok", true);
+    }
+    CuzdanMesaj.Nets nets() { return new CuzdanMesaj.Nets("stagenet", settings().optString("btcNet"), CuzdanEth.SEPOLIA); }
+
+    boolean exists() { return st().meta(M_BOX) != null; }
+    synchronized boolean unlocked() { if (mnemonic != null && System.currentTimeMillis() - lastUse > LOCK_MS) lock(); return mnemonic != null; }
+    private void touch() { lastUse = System.currentTimeMillis(); }
+    synchronized void lock() { mnemonic = null; pend = null; pendingWords = null; closeBtc(); if (xmr != null) { try { xmr.close(); } catch (Throwable ignored) {} xmr = null; } }
+    private void closeBtc() { if (btc != null) { try { btc.close(); } catch (Throwable ignored) {} btc = null; } }
+
+    int torPort() { return BuildConfig.WALLET_TEST_SOCKS > 0 ? BuildConfig.WALLET_TEST_SOCKS : GizliTor.get(ctx).socks; }
+    boolean torReady() { return BuildConfig.WALLET_TEST_SOCKS > 0 || (GizliTor.get(ctx).ready && GizliTor.get(ctx).socks > 0); }
+    int lvl() { return Karartma.get(ctx); }
+
+    JSONObject status() {
+        JSONObject s = state();
+        return j("exists", exists(), "unlocked", unlocked(), "backedUp", s.optBoolean("backedUp"), "bio", st().meta(M_BIO) != null,
+                "set", settings(), "bal", s.optJSONObject("bal") == null ? new JSONObject() : s.optJSONObject("bal"),
+                "karartma", lvl(), "tor", torReady(), "why", CuzdanKapi.why(lvl(), true, torReady()), "testnet", true, "mainnet", false);
+    }
+
+    // ---------------- oluştur / geri yükle / kilit ----------------
+    private byte[] deviceKey() {
+        byte[] d = st().meta(M_DEV);
+        if (d == null) { d = GizliCrypto.rand(32); st().meta(M_DEV, d); }
+        return d;
+    }
+    static String pinError(String pin) { return pin != null && pin.matches("\\d{4,12}") ? null : "Cüzdan PIN'i 4–12 rakam olmalı."; }
+
+    synchronized JSONObject create(String pin) {
+        if (exists()) return j("ok", false, "error", "Cüzdan zaten var.");
+        String pe = pinError(pin); if (pe != null) return j("ok", false, "error", pe);
+        byte[] ent = GizliCrypto.rand(32); String words = CuzdanKripto.mnemonic(ent); GizliCrypto.wipe(ent);
+        return install(words, pin, false);
+    }
+    synchronized JSONObject restore(String words, String pin) {
+        if (exists()) return j("ok", false, "error", "Cüzdan zaten var. Önce silin.");
+        String pe = pinError(pin); if (pe != null) return j("ok", false, "error", pe);
+        String w = CuzdanKripto.normalize(words); String e = CuzdanKripto.checkMnemonic(w); if (e != null) return j("ok", false, "error", e);
+        return install(w, pin, true);
+    }
+    private JSONObject install(String words, String pin, boolean restored) {
+        byte[] sec = words.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] box = CuzdanKasa.seal(sec, deviceKey(), pin); GizliCrypto.wipe(sec);
+        st().meta(M_BOX, box);
+        JSONObject s = state(); try { s.put("backedUp", restored); s.put("created", System.currentTimeMillis()); } catch (Exception ignored) {} save(s);
+        mnemonic = words; touch();
+        String xseed = "";
+        try { xseed = xmrWallet().seed25(); } catch (Throwable t) { xseed = ""; }
+        if (restored) return j("ok", true, "restored", true);
+        pendingWords = words;
+        return j("ok", true, "words", words, "xmrSeed", xseed);
+    }
+    /** Yedek onayı: rastgele 3 sıradaki kelime sorulur (JS sırayı seçer, burada doğrulanır). */
+    synchronized JSONObject confirmBackup(String answersJson) {
+        if (pendingWords == null) return j("ok", false, "error", "Onaylanacak yedek yok.");
+        try {
+            String[] w = pendingWords.split(" "); JSONObject a = new JSONObject(answersJson); if (a.length() < 3) return j("ok", false, "error", "3 kelime gerekli.");
+            java.util.Iterator<String> it = a.keys();
+            while (it.hasNext()) { String k = it.next(); int i = Integer.parseInt(k); if (i < 1 || i > w.length || !w[i - 1].equals(a.optString(k).trim().toLowerCase(java.util.Locale.ROOT))) return j("ok", false, "error", "Kelime " + i + " tutmadı. Yedeğinizi kontrol edin."); }
+        } catch (Exception e) { return j("ok", false, "error", "Yanıt bozuk."); }
+        pendingWords = null; JSONObject s = state(); try { s.put("backedUp", true); } catch (Exception ignored) {} save(s);
+        return j("ok", true);
+    }
+    synchronized JSONObject unlock(String pin) {
+        if (!exists()) return j("ok", false, "error", "Cüzdan yok.");
+        String pe = pinError(pin); if (pe != null) return j("ok", false, "error", pe);
+        byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), pin, null);
+        if (sec == null) return j("ok", false, "error", "PIN yanlış.");
+        mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch();
+        return j("ok", true);
+    }
+    /** PIN'i yeniden doğrula (gönderim onayı). */
+    synchronized boolean checkPin(String pin) {
+        if (pinError(pin) != null) return false;
+        byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), pin, null); boolean ok = sec != null; GizliCrypto.wipe(sec); return ok;
+    }
+    synchronized JSONObject wipe(String confirm) {
+        if (!"SİL".equals(confirm) && !"SIL".equalsIgnoreCase(confirm)) return j("ok", false, "error", "Onay için SİL yazın.");
+        lock(); for (String m : new String[]{M_BOX, M_BIO, M_ST, M_DEV}) st().metaDel(m);
+        File d = new File(ctx.getFilesDir(), "cuzdan"); File[] fs = d.listFiles(); if (fs != null) for (File f : fs) GizliStore.secureDelete(f);
+        try { KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); ks.deleteEntry(BIO_ALIAS); } catch (Exception ignored) {}
+        return j("ok", true);
+    }
+
+    // ---------------- biyometri (PIN anahtarını Keystore'daki doğrulamaya bağlı anahtarla sarar) ----------------
+    Cipher bioCipher(boolean encrypt) throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+        if (encrypt) {
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            KeyGenParameterSpec.Builder b = new KeyGenParameterSpec.Builder(BIO_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256)
+                    .setUserAuthenticationRequired(true);
+            if (android.os.Build.VERSION.SDK_INT >= 24) b.setInvalidatedByBiometricEnrollment(true);
+            kg.init(b.build()); SecretKey k = kg.generateKey();
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, k); return c;
+        }
+        byte[] w = st().meta(M_BIO); if (w == null) throw new IllegalStateException("Biyometri kurulu değil");
+        SecretKey k = (SecretKey) ks.getKey(BIO_ALIAS, null);
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, k, new GCMParameterSpec(128, w, 0, 12)); return c;
+    }
+    /** Biyometri etkinleştir: PIN doğru ise PIN anahtarı, doğrulanmış şifreleyiciyle sarılır. */
+    synchronized JSONObject bioEnable(Cipher c, String pin) {
+        try {
+            byte[] box = st().meta(M_BOX); byte[] salt = CuzdanKasa.salt(box);
+            if (!checkPin(pin)) return j("ok", false, "error", "PIN yanlış.");
+            byte[] pk = CuzdanKasa.pinKey(pin, salt); byte[] ct = c.doFinal(pk); GizliCrypto.wipe(pk);
+            st().meta(M_BIO, GizliCrypto.cat(c.getIV(), ct)); return j("ok", true);
+        } catch (Exception e) { return j("ok", false, "error", "Biyometri etkinleştirilemedi."); }
+    }
+    /** Biyometriyle aç (unlockOnly=false ise yalnız onay için). */
+    synchronized JSONObject bioUnlock(Cipher c) {
+        try {
+            byte[] w = st().meta(M_BIO); byte[] pk = c.doFinal(java.util.Arrays.copyOfRange(w, 12, w.length));
+            byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), null, pk); GizliCrypto.wipe(pk);
+            if (sec == null) return j("ok", false, "error", "Biyometrik anahtar geçersiz; PIN kullanın.");
+            mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch();
+            return j("ok", true);
+        } catch (Exception e) { return j("ok", false, "error", "Biyometrik doğrulama başarısız; PIN kullanın."); }
+    }
+
+    // ---------------- anahtarlar / cüzdanlar ----------------
+    private byte[] seed() { if (!unlocked()) throw new IllegalStateException("Cüzdan kilitli."); touch(); return CuzdanKripto.seed(mnemonic, ""); }
+    private CuzdanBdk btcWallet() { if (btc == null) btc = new CuzdanBdk(mnemonic, settings().optString("btcNet")); return btc; }
+    private CuzdanXmr.Wallet xmrWallet() {
+        if (xmr == null) {
+            byte[] sd = seed(); CuzdanXmr.Keys k = CuzdanXmr.keys(sd, CuzdanXmr.STAGENET);
+            String pass = GizliCrypto.hex(GizliCrypto.hkdf(sd, new byte[0], "GZXMR1|wallet-file".getBytes(), 32)); GizliCrypto.wipe(sd);
+            File d = new File(ctx.getFilesDir(), "cuzdan"); d.mkdirs();
+            try { xmr = new CuzdanXmr.Wallet(new File(d, "xmr-stagenet"), pass, k, 0); } finally { k.wipe(); }
+        }
+        return xmr;
+    }
+    private byte[] ethKey() { byte[] sd = seed(); CuzdanKripto.Node n = CuzdanKripto.derive(sd, CuzdanEth.PATH); GizliCrypto.wipe(sd); byte[] k = n.key.clone(); n.wipe(); return k; }
+    private String ethAddr() { byte[] k = ethKey(); try { return CuzdanAdres.ethFromPub(CuzdanKripto.pub(k, false)); } finally { GizliCrypto.wipe(k); } }
+
+    /** Alma adresi: BTC her istekte taze (dizin ilerler), XMR birincil adres veya taze alt adres, ETH tek adres. */
+    synchronized JSONObject receive(String coin, boolean fresh) {
+        if (!unlocked()) return j("ok", false, "error", "Cüzdan kilitli.");
+        try {
+            String a;
+            switch (coin) {
+                case "BTC": { JSONObject s = state(); int i = s.optInt("btcIdx", 0) + (fresh ? 1 : 0); s.put("btcIdx", i); save(s); a = btcWallet().address(i); break; }
+                case "XMR": a = fresh ? xmrWallet().newSubaddress("alma") : xmrWallet().address(); break;
+                case "ETH": a = ethAddr(); break;
+                default: return j("ok", false, "error", "Coin?");
+            }
+            return j("ok", true, "coin", coin, "address", a, "uri", uri(coin, a));
+        } catch (Throwable t) { return j("ok", false, "error", msg(t)); }
+    }
+    static String uri(String coin, String a) { return "BTC".equals(coin) ? "bitcoin:" + a : "XMR".equals(coin) ? "monero:" + a : "ethereum:" + a + "@" + CuzdanEth.SEPOLIA; }
+    static String msg(Throwable t) { String m = t.getMessage(); return m == null || m.isEmpty() ? t.getClass().getSimpleName() : (m.length() > 200 ? m.substring(0, 200) : m); }
+
+    // ---------------- ağ (yalnız kullanıcı başlatınca) ----------------
+    private String gate(boolean user) { return CuzdanKapi.connect(lvl(), user, torReady()) ? null : CuzdanKapi.why(lvl(), user, torReady()); }
+    private void emit(String type, JSONObject d) { Ui u = ui; if (u != null) try { u.event(type, d); } catch (Exception ignored) {} }
+
+    /** Bakiyeleri yenile (arka plan iş parçacığı). Sonuç "bal" olayıyla gelir. */
+    void refresh(String coin) {
+        if (!unlocked()) { emit("err", j("text", "Cüzdan kilitli.")); return; }
+        String g = gate(true); if (g != null) { emit("err", j("text", g)); return; }
+        ex.execute(() -> {
+            for (String c : "ALL".equals(coin) ? new String[]{"BTC", "ETH", "XMR"} : new String[]{coin}) {
+                try { refreshOne(c); } catch (Throwable t) { emit("err", j("coin", c, "text", c + ": " + msg(t))); }
+            }
+            emit("bal", state().optJSONObject("bal"));
+        });
+    }
+    private void refreshOne(String c) throws Exception {
+        if (gate(true) != null) throw new IllegalStateException(gate(true));
+        JSONObject s = state(); JSONObject bal = sub(s, "bal"); JSONObject confs = sub(s, "confs"); JSONArray hist = new JSONArray();
+        synchronized (this) {
+            switch (c) {
+                case "BTC": {
+                    JSONObject set = settings(); CuzdanBdk w = btcWallet(); w.address(s.optInt("btcIdx", 0));
+                    w.sync(set.optString("electrum"), torPort());
+                    bal.put("BTC", j("total", w.balanceSat(), "conf", w.confirmedSat(), "at", System.currentTimeMillis()));
+                    for (CuzdanBdk.Hist h : w.history()) { confs.put(h.txid, h.confirmations); hist.put(j("txid", h.txid, "in", h.receivedSat - h.sentSat, "conf", h.confirmations)); }
+                    break;
+                }
+                case "ETH": {
+                    CuzdanEth.Client cl = new CuzdanEth.Client(torPort(), settings().optString("ethRpc"));
+                    long chain = cl.chainId(); if (!CuzdanEth.allowedChain(chain)) throw new IllegalStateException("RPC ana ağ veya bilinmeyen zincir (" + chain + "); reddedildi.");
+                    bal.put("ETH", j("total", cl.balance(ethAddr()).toString(), "at", System.currentTimeMillis()));
+                    JSONArray sent = s.optJSONArray("ethTx"); if (sent != null) for (int i = 0; i < sent.length(); i++) { String h = sent.optString(i); confs.put(h, cl.confirmations(h)); }
+                    break;
+                }
+                case "XMR": {
+                    String node = settings().optString("xmrNode"); if (node.isEmpty()) throw new IllegalStateException("Monero .onion düğümü ayarlanmamış.");
+                    CuzdanXmr.Wallet w = xmrWallet(); if (!w.connect(node, torPort())) throw new IllegalStateException("Monero düğümüne bağlanılamadı.");
+                    w.refresh();
+                    bal.put("XMR", j("total", w.balance(), "unlocked", w.unlocked(), "height", w.height(), "at", System.currentTimeMillis()));
+                    for (CuzdanXmr.Tx t : w.history()) { confs.put(t.txid, t.confirmations); hist.put(j("txid", t.txid, "in", t.incoming ? t.amount : -t.amount, "conf", t.confirmations, "pending", t.pending)); }
+                    break;
+                }
+            }
+            sub(s, "hist").put(c, hist); save(s);
+        }
+    }
+    JSONArray history(String coin) { JSONArray a = sub(state(), "hist").optJSONArray(coin); return a == null ? new JSONArray() : a; }
+
+    // ---------------- gönderim ----------------
+    /** Taslak + ücret önizlemesi (ağ gerekir: kullanıcı başlattı). Sonuç "prep" olayıyla. */
+    void prepare(String coin, String to, String amountText, long cid) {
+        if (!unlocked()) { emit("err", j("text", "Cüzdan kilitli.")); return; }
+        String g = gate(true); if (g != null) { emit("err", j("text", g)); return; }
+        ex.execute(() -> {
+            try {
+                CuzdanAdres.Coin c = CuzdanAdres.Coin.valueOf(coin);
+                String t = to == null ? "" : to.trim();
+                CuzdanAdres.Sonuc chk = CuzdanAdres.check(c, t, c == CuzdanAdres.Coin.XMR ? "stagenet" : settings().optString("btcNet"));
+                if (!chk.ok) throw new IllegalArgumentException(chk.hata);
+                BigInteger amt = CuzdanTutar.parse(c, amountText);
+                Pend p = new Pend(); p.coin = coin; p.to = t; p.amount = amt; p.cid = cid;
+                synchronized (this) {
+                    switch (c) {
+                        case BTC: {
+                            JSONObject set = settings(); CuzdanBdk w = btcWallet(); w.sync(set.optString("electrum"), torPort());
+                            long rate = w.estimateFeeSatVb(set.optString("electrum"), torPort(), 3);
+                            p.btc = w.prepare(t, amt.longValueExact(), rate); p.fee = BigInteger.valueOf(p.btc.feeSat); break;
+                        }
+                        case ETH: {
+                            CuzdanEth.Client cl = new CuzdanEth.Client(torPort(), settings().optString("ethRpc"));
+                            long chain = cl.chainId(); if (!CuzdanEth.allowedChain(chain)) throw new IllegalStateException("RPC zinciri reddedildi (" + chain + ").");
+                            String me = ethAddr(); CuzdanEth.Tx tx = new CuzdanEth.Tx(); tx.chainId = chain; tx.nonce = cl.nonce(me); tx.tip = cl.tip();
+                            tx.maxFee = cl.gasPrice().multiply(BigInteger.valueOf(2)).add(tx.tip); tx.gas = BigInteger.valueOf(21000); tx.value = amt; tx.to = t;
+                            p.fee = tx.maxFee.multiply(tx.gas);
+                            BigInteger bal = cl.balance(me); if (bal.compareTo(amt.add(p.fee)) < 0) throw new IllegalStateException("Bakiye yetersiz (tutar + en çok ücret).");
+                            p.eth = tx; break;
+                        }
+                        case XMR: {
+                            String node = settings().optString("xmrNode"); if (node.isEmpty()) throw new IllegalStateException("Monero .onion düğümü ayarlanmamış.");
+                            CuzdanXmr.Wallet w = xmrWallet(); if (!w.connect(node, torPort())) throw new IllegalStateException("Monero düğümüne bağlanılamadı.");
+                            w.refresh(); p.xmr = w.prepare(t, amt.longValueExact()); p.fee = BigInteger.valueOf(p.xmr.fee); break;
+                        }
+                    }
+                    if (pend != null && pend.xmr != null && xmr != null) xmr.cancel();
+                    pend = p;
+                }
+                emit("prep", j("ok", true, "coin", coin, "to", t, "amount", num(c, amt), "fee", num(c, p.fee),
+                        "total", num(c, amt.add(p.fee)), "unit", CuzdanTutar.unit(c), "warn", chk.uyari == null ? "" : chk.uyari, "cid", cid));
+            } catch (Throwable t) { emit("prep", j("ok", false, "error", msg(t))); }
+        });
+    }
+    synchronized void cancelSend() { if (pend != null && pend.xmr != null && xmr != null) xmr.cancel(); pend = null; }
+    /** Onaylandıktan sonra (PIN veya biyometri) imzala ve yayınla; kişiye gönderimde imzalı ödeme kanıtı da gider. */
+    void confirm(String pin, boolean bioOk, GizliNet net) {
+        if (!bioOk && !checkPin(pin)) { emit("sent", j("ok", false, "error", "PIN yanlış.")); return; }
+        String g = gate(true); if (g != null) { emit("sent", j("ok", false, "error", g)); return; }
+        ex.execute(() -> {
+            try {
+                Pend p; synchronized (this) { p = pend; pend = null; }
+                if (p == null) throw new IllegalStateException("Onaylanacak gönderim yok.");
+                String txid, txKey = null;
+                synchronized (this) {
+                    switch (p.coin) {
+                        case "BTC": txid = btcWallet().signAndBroadcast(p.btc, settings().optString("electrum"), torPort()); break;
+                        case "ETH": {
+                            byte[] k = ethKey(); CuzdanEth.Signed sg; try { sg = CuzdanEth.sign(p.eth, k); } finally { GizliCrypto.wipe(k); }
+                            txid = new CuzdanEth.Client(torPort(), settings().optString("ethRpc")).send(sg.raw);
+                            if (!txid.equals(sg.hash)) throw new IllegalStateException("RPC farklı işlem özeti döndürdü.");
+                            JSONObject s = state(); JSONArray a = s.optJSONArray("ethTx"); if (a == null) a = new JSONArray(); a.put(txid); while (a.length() > 50) a.remove(0); s.put("ethTx", a); save(s);
+                            break;
+                        }
+                        default: { String[] r = xmrWallet().commit(p.xmr); txid = r[0]; txKey = r[1]; }
+                    }
+                }
+                if (p.cid > 0 && net != null) sendProof(net, p, txid, txKey);
+                emit("sent", j("ok", true, "coin", p.coin, "txid", txid, "cid", p.cid));
+            } catch (Throwable t) { emit("sent", j("ok", false, "error", msg(t))); }
+        });
+    }
+
+    // ---------------- Gizli Hat entegrasyonu ----------------
+    private JSONObject kisi(JSONObject s, long cid) { return sub(sub(s, "kisi"), String.valueOf(cid)); }
+    JSONObject peer(long cid) { JSONObject k = kisi(state(), cid); return j("addr", k.optJSONObject("addr"), "pend", k.optJSONObject("pend"), "mine", k.optJSONObject("mine") != null); }
+
+    /** Bu kişiye özel imzalı adreslerimi gönder: taze XMR alt adresi, taze BTC adresi, ETH adresi. */
+    synchronized JSONObject sendMyAddrs(GizliNet net, long cid) {
+        if (!unlocked()) return j("ok", false, "error", "Cüzdan kilitli.");
+        GizliStore.Contact k = net.st().contact(cid); if (k == null || !"ok".equals(k.state)) return j("ok", false, "error", "Kişi bağlı değil.");
+        byte[] id = net.st().seed(); if (id == null) return j("ok", false, "error", "Kimlik yok.");
+        try {
+            String b = receive("BTC", true).optString("address"), e = ethAddr(), x = null; if (b.isEmpty()) throw new IllegalStateException("BTC adresi üretilemedi");
+            try { x = xmrWallet().newSubaddress("k" + cid); } catch (Throwable t) { x = null; }
+            long ts = System.currentTimeMillis();
+            JSONObject o = CuzdanMesaj.addr(id, GizliCrypto.idOf(k.pub), ts, nets(), x, b, e);
+            JSONObject s = state(); kisi(s, cid).put("mine", j("xmr", x, "btc", b, "eth", e, "ts", ts)); save(s);
+            long mid = net.sendText(cid, PREFIX + j("t", "addr", "o", o).toString());
+            return j("ok", mid > 0, "xmr", x != null);
+        } catch (Throwable t) { return j("ok", false, "error", msg(t)); } finally { GizliCrypto.wipe(id); }
+    }
+    /** Kişiye ödeme taslağı: yalnız doğrulanmış (imzalı) adrese. */
+    void payContact(GizliNet net, long cid, String coin, String amount) {
+        JSONObject a = kisi(state(), cid).optJSONObject("addr");
+        String to = a == null ? "" : a.optString(coin.toLowerCase(java.util.Locale.ROOT), "");
+        if (to.isEmpty()) { emit("prep", j("ok", false, "error", "Bu kişinin doğrulanmış " + coin + " adresi yok. Önce adres isteyin.")); return; }
+        prepare(coin, to, amount, cid);
+    }
+    synchronized JSONObject requestPay(GizliNet net, long cid, String coin, String amountText, String memo) {
+        if (!unlocked()) return j("ok", false, "error", "Cüzdan kilitli.");
+        GizliStore.Contact k = net.st().contact(cid); if (k == null || !"ok".equals(k.state)) return j("ok", false, "error", "Kişi bağlı değil.");
+        byte[] id = net.st().seed();
+        try {
+            CuzdanAdres.Coin c = CuzdanAdres.Coin.valueOf(coin); BigInteger amt = CuzdanTutar.parse(c, amountText);
+            String addr = c == CuzdanAdres.Coin.ETH ? ethAddr() : c == CuzdanAdres.Coin.BTC ? receive("BTC", true).optString("address") : xmrWallet().newSubaddress("i" + cid);
+            String net2 = c == CuzdanAdres.Coin.XMR ? "stagenet" : c == CuzdanAdres.Coin.BTC ? settings().optString("btcNet") : String.valueOf(CuzdanEth.SEPOLIA);
+            String m = memo == null ? "" : memo.trim(); if (m.length() > 200) m = m.substring(0, 200);
+            JSONObject o = CuzdanMesaj.req(id, GizliCrypto.idOf(k.pub), coin, net2, amt.toString(), addr, m, System.currentTimeMillis());
+            long mid = net.sendText(cid, PREFIX + j("t", "req", "o", o).toString());
+            return j("ok", mid > 0);
+        } catch (Throwable t) { return j("ok", false, "error", msg(t)); } finally { GizliCrypto.wipe(id); }
+    }
+    private void sendProof(GizliNet net, Pend p, String txid, String txKey) {
+        GizliStore.Contact k = net.st().contact(p.cid); byte[] id = net.st().seed(); if (k == null || id == null) return;
+        try {
+            String n = "XMR".equals(p.coin) ? "stagenet" : "BTC".equals(p.coin) ? settings().optString("btcNet") : String.valueOf(CuzdanEth.SEPOLIA);
+            JSONObject o = CuzdanMesaj.pay(id, GizliCrypto.idOf(k.pub), p.coin, n, txid, p.amount.toString(), p.to, txKey, System.currentTimeMillis());
+            net.sendText(p.cid, PREFIX + j("t", "pay", "o", o).toString());
+        } finally { GizliCrypto.wipe(id); }
+    }
+    synchronized JSONObject acceptChange(long cid) {
+        JSONObject s = state(); JSONObject k = kisi(s, cid); JSONObject pd = k.optJSONObject("pend");
+        if (pd == null) return j("ok", false, "error", "Bekleyen adres değişikliği yok.");
+        try { k.put("addr", pd); k.remove("pend"); } catch (Exception ignored) {} save(s); return j("ok", true);
+    }
+
+    /**
+     * Gelen GZW1 metni (GizliNet.receiveText'ten, cüzdan kilitli olsa da çalışır: yalnız kimlik imzası doğrulanır).
+     * Dönüş: mesaja eklenecek "wc" kartı. İmzasız/sahte/başka kişiye/başka ağa ait olanlar ok=false ile işaretlenir ve adres kaydedilmez.
+     */
+    synchronized JSONObject incoming(GizliStore.Contact k, String myId, String text) {
+        JSONObject card = new JSONObject();
+        try {
+            JSONObject w = new JSONObject(text.substring(PREFIX.length())); String t = w.optString("t"); JSONObject o = w.optJSONObject("o");
+            card.put("t", t).put("dir", 0);
+            if ("addr".equals(t)) {
+                JSONObject s = state(); JSONObject ki = kisi(s, k.id); JSONObject cur = ki.optJSONObject("addr");
+                CuzdanMesaj.Addrs a = CuzdanMesaj.verifyAddr(o, k.pub, myId, nets(), System.currentTimeMillis(), Math.max(cur == null ? 0 : cur.optLong("ts"), ki.optJSONObject("pend") == null ? 0 : ki.optJSONObject("pend").optLong("ts")));
+                if (a.error != null) return card.put("ok", false).put("error", a.error);
+                JSONObject na = j("xmr", a.xmr, "btc", a.btc, "eth", a.eth, "ts", a.ts);
+                String ch = CuzdanMesaj.changed(cur, a);
+                if (ch != null) { ki.put("pend", na); card.put("changed", ch); }
+                else ki.put("addr", na);
+                save(s);
+                return card.put("ok", true).put("coins", (a.xmr != null ? "XMR " : "") + (a.btc != null ? "BTC " : "") + (a.eth != null ? "ETH" : ""));
+            }
+            if ("pay".equals(t)) {
+                String e = CuzdanMesaj.verifyPay(o, k.pub, myId); if (e != null) return card.put("ok", false).put("error", e);
+                CuzdanAdres.Coin c = CuzdanAdres.Coin.valueOf(o.optString("coin"));
+                return card.put("ok", true).put("coin", c.name()).put("txid", o.optString("txid")).put("amount", num(c, new BigInteger(o.optString("amount")))).put("unit", CuzdanTutar.unit(c)).put("txkey", o.has("txkey"));
+            }
+            if ("req".equals(t)) {
+                String e = CuzdanMesaj.verifyReq(o, k.pub, myId, nets()); if (e != null) return card.put("ok", false).put("error", e);
+                CuzdanAdres.Coin c = CuzdanAdres.Coin.valueOf(o.optString("coin"));
+                return card.put("ok", true).put("coin", c.name()).put("amount", num(c, new BigInteger(o.optString("amount")))).put("unit", CuzdanTutar.unit(c)).put("memo", o.optString("memo")).put("to", o.optString("addr"));
+            }
+            return card.put("ok", false).put("error", "Bilinmeyen cüzdan mesajı.");
+        } catch (Exception e) { try { card.put("ok", false).put("error", "Bozuk cüzdan mesajı."); } catch (Exception ignored) {} return card; }
+    }
+    /** Giden GZW1 metni için kart (imza zaten bizde; yalnız gösterim). */
+    static JSONObject outCard(String text) {
+        try {
+            JSONObject w = new JSONObject(text.substring(PREFIX.length())); JSONObject o = w.optJSONObject("o"); String t = w.optString("t");
+            JSONObject c = j("t", t, "dir", 1, "ok", true);
+            if (("pay".equals(t) || "req".equals(t)) && o != null) { CuzdanAdres.Coin co = CuzdanAdres.Coin.valueOf(o.optString("coin")); c.put("coin", co.name()).put("amount", num(co, new BigInteger(o.optString("amount")))).put("unit", CuzdanTutar.unit(co)); if ("pay".equals(t)) c.put("txid", o.optString("txid")); else c.put("memo", o.optString("memo")); }
+            return c;
+        } catch (Exception e) { return j("t", "?", "ok", false, "error", "Bozuk"); }
+    }
+    static String num(CuzdanAdres.Coin c, BigInteger u) { return new BigDecimal(u).movePointLeft(CuzdanTutar.decimals(c)).stripTrailingZeros().toPlainString(); }
+    static String summary(JSONObject wc) {
+        String t = wc.optString("t");
+        if (!wc.optBoolean("ok")) return "⚠ Reddedilen cüzdan mesajı";
+        return "addr".equals(t) ? "💰 Alma adresleri (imzalı)" : "pay".equals(t) ? "💰 Ödeme kanıtı (imzalı)" : "req".equals(t) ? "💰 Ödeme isteği" : "💰 Cüzdan";
+    }
+    int confs(String txid) { JSONObject c = state().optJSONObject("confs"); return c == null ? -1 : c.optInt(txid, -1); }
+}

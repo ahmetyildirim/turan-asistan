@@ -66,6 +66,7 @@
         </div>
         <div class="muted small" id="myFp"></div>
       </div>
+      <button class="link wide" data-act="wallet">💰 Gizli cüzdan (TEST AĞI)</button>
       <button class="link wide" data-act="aig">📇 Adres grupları (AIG)</button>
       <button class="link wide" data-act="kapi">🚪 KAPI / İç hat</button>
       <button class="link wide" data-act="yakin">📡 Yakın muhabere</button>
@@ -144,9 +145,21 @@
   </section>
 
   <!-- Yardım -->
+  <section id="vWallet" class="view hidden">
+    <div class="top"><button class="ib" data-act="walletBack" aria-label="Geri">←</button><b>💰 Gizli cüzdan · TEST AĞI</b><span></span></div>
+    <div class="scroll" id="czBody"></div>
+  </section>
   <section id="vHelp" class="view hidden">
     <div class="top"><button class="ib" data-act="helpBack" aria-label="Geri">←</button><b>Gizli Hat · Yardım ve sınırlar</b><span></span></div>
     <div class="scroll pad12 help">
+      <h3>💰 Gizli cüzdan (v1.7.0 — YALNIZ TEST AĞI)</h3>
+      <ul>
+        <li><b>Gerçek para yok.</b> Monero stagenet, Bitcoin testnet/signet ve Ethereum Sepolia. Ana ağ bu sürümde derlemede kapalıdır. Gerçek coin göndermeyin — kaybolur.</li>
+        <li><b>Saklamasız:</b> anahtarlar yalnız bu telefonda; tohum, cüzdan PIN'i ve Android Keystore korumalı cihaz anahtarıyla şifrelenir. Kurtarma kelimeleri <b>bir kez</b> gösterilir; yedeği 3 kelimeyle doğrularsınız. Monero 25 kelimesi ayrıca gösterilir.</li>
+        <li><b>Yalnız Tor:</b> bakiye, ücret ve gönderim bağlantıları uygulamanın Tor'u üzerinden gider; Monero düğümü yalnız .onion olabilir. Arka planda eşitleme yoktur. KIRMIZI karartmada yalnız sizin başlattığınız işlem bağlanır; SİYAH'ta cüzdan ağı kapalıdır.</li>
+        <li><b>Sohbette:</b> ⋯ menüsünden “Adreslerimi gönder” bu kişiye özel, kimliğinizle imzalı adresler yollar (taze Monero alt adresi ve taze Bitcoin adresi). “💰 Gönder” yalnız kişinin doğrulanmış adresine gönderir ve imzalı ödeme kanıtı (Monero'da işlem anahtarıyla) ekler; onay sayısı kartta görünür (Yenile sonrası). İmzasız, sahte, başka kişiye ya da başka ağa ait adres mesajı reddedilir; kişinin adresi değişirse uyarılırsınız ve siz onaylayana kadar eski adres kullanılır.</li>
+        <li>Adres kopyalanırsa pano 30 sn sonra temizlenir. Cüzdan ekranları ekran görüntüsüne kapalıdır. Sesli komut “cüzdan”/“bakiye” yalnız ekranı açar; bakiye sesle okunmaz.</li>
+      </ul>
       <h3>Karartma seviyeleri</h3>
       <p>Başlıktaki işaret hattın yayın durumunu gösterir (Ayarlar → Karartma seviyeleri). <b>NORMAL</b>: bugünkü gibi. <b>SARI</b>: okundu bilgisi ve çevrimiçi yayını kapalı. <b>KIRMIZI</b>: SARI + periyodik yoklama durur; yalnızca gönderecek mesaj varken bağlanılır. <b>SİYAH</b>: hat tamamen kapalı; <b>yalnızca siz “Hat aç”a basınca ya da sesle “hat aç” deyince</b> ulaşılabilir olur, o zamana dek kimse size ulaşamaz ve giden mesajlar kuyrukta bekler.</p>
       <h3>Geri çek, İPTAL, DÜZELTME, ANLAŞILDI (v1.6.0)</h3>
@@ -246,5 +259,6 @@
 
 <div id="toast" class="toast hidden"></div>
 <script src="gizli.js"></script>
+<script src="cuzdan.js"></script>
 </body>
 </html>

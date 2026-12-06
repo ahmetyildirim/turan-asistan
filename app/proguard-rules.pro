@@ -31,3 +31,17 @@
 # v1.5.7: llama.cpp JNI köprüsü — yerel kod sınıf/yöntem adlarını isimle arar; R8 yeniden adlandırmamalı.
 -keep class com.ahmet.emirerituran.LlamaBridge { *; }
 -keepclasseswithmembernames class * { native <methods>; }
+
+# ---- v1.7.0 gizli cüzdan (küçültülmüş -Pslim derlemeler) ----
+# BDK uniffi bağları JNA ile yerel kütüphaneye yansıma/isimle bağlanır
+-keep class org.bitcoindevkit.** { *; }
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { public *; }
+-dontwarn java.awt.**
+-dontwarn org.bitcoindevkit.**
+# monerujo libmonerujo.so: JNI_OnLoad FindClass + native imzalar + geri çağrılar (sınıf/üye adları değişmemeli)
+-keep class com.m2049r.xmrwallet.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn lombok.**
+# Cüzdan köprüsü
+-keepclassmembers class com.ahmet.emirerituran.GizliActivity$Cuzdan { @android.webkit.JavascriptInterface <methods>; }

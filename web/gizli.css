@@ -114,3 +114,13 @@ body.blackout #torCard{border-color:#cfd6d0}
 .fwd{border-left:3px solid #5d8aa8;padding:2px 6px;margin-bottom:4px;background:rgba(93,138,168,.10)}
 .draft.vq{border-color:#5d8aa8;background:rgba(93,138,168,.10)}
 #nfBtn{opacity:.45}#nfBtn.on{opacity:1;color:#f0b04a}
+
+/* v1.7.0 gizli cüzdan */
+.czTest{background:#5a1010;color:#fff;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px}
+.czWarn{background:#4a3a00;color:#ffe08a;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px}
+.czCoin{border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px;margin:8px 0}
+.czBtns{gap:6px;flex-wrap:wrap;margin-top:6px}.czBtns button{flex:1;min-width:70px}
+.czWords{columns:2;font-family:monospace;font-size:15px;padding-left:28px}.czX{word-break:break-word;background:rgba(255,255,255,.06);padding:8px;border-radius:8px}
+.czQr{display:block;margin:6px auto;width:220px;height:220px;background:#fff;border-radius:8px}.czAddr{word-break:break-all;text-align:center;margin:6px 0}
+.czT{width:100%;border-collapse:collapse}.czT td{padding:4px;border-bottom:1px solid rgba(255,255,255,.08);word-break:break-all}
+.czCard{border-left:3px solid #e2b33c;padding-left:8px}.czCard.bad{border-left-color:#e05050}.czH{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}

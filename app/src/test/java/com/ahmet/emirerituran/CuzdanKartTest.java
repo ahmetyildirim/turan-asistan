@@ -1,0 +1,28 @@
+package com.ahmet.emirerituran;
+
+import static org.junit.Assert.*;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+/** v1.7.0 sohbet kartı: giden GZW1 metninden kart, bozuk girdi, özet metni (adres içermez). */
+public class CuzdanKartTest {
+    @Test public void gidenKart() throws Exception {
+        byte[] seed = GizliCrypto.rand(32); String to = GizliCrypto.idOf(GizliCrypto.edPublic(GizliCrypto.rand(32)));
+        JSONObject pay = CuzdanMesaj.pay(seed, to, "BTC", "testnet", "ab".repeat(32), "150000", "tb1qxyz", null, System.currentTimeMillis());
+        JSONObject c = CuzdanServis.outCard(CuzdanServis.PREFIX + new JSONObject().put("t", "pay").put("o", pay));
+        assertTrue(c.optBoolean("ok")); assertEquals("pay", c.optString("t")); assertEquals("BTC", c.optString("coin")); assertEquals("ab".repeat(32), c.optString("txid"));
+        assertTrue(c.optString("amount").equals("0.0015"));
+        assertFalse(CuzdanServis.outCard(CuzdanServis.PREFIX + "{bozuk").optBoolean("ok"));
+        assertFalse(CuzdanServis.outCard(CuzdanServis.PREFIX + new JSONObject().put("t", "pay").put("o", new JSONObject().put("coin", "DOGE"))).optBoolean("ok"));
+        for (String t : new String[]{"addr", "pay", "req"}) { String s = CuzdanServis.summary(new JSONObject().put("t", t).put("ok", true)); assertTrue(s.startsWith("💰")); assertFalse(s.contains("tb1")); }
+        assertTrue(CuzdanServis.summary(new JSONObject().put("t", "addr").put("ok", false)).contains("Reddedilen"));
+        assertNull(CuzdanServis.pinError("123456")); assertNotNull(CuzdanServis.pinError("12a4")); assertNotNull(CuzdanServis.pinError("123")); assertNotNull(CuzdanServis.pinError(null));
+        assertEquals("bitcoin:tb1q", CuzdanServis.uri("BTC", "tb1q")); assertTrue(CuzdanServis.uri("ETH", "0xab").endsWith("@11155111"));
+    }
+    @Test public void rpcAyarDogrulama() {
+        assertNull(CuzdanAg.urlError("https://ethereum-sepolia-rpc.publicnode.com"));
+        assertNull(CuzdanAg.urlError("http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion:8545/"));
+        for (String b : new String[]{"http://rpc.example.org", "ftp://x.org", "https://user:pw@x.org/", "https://x y/", "javascript:alert(1)"}) assertNotNull(b, CuzdanAg.urlError(b));
+    }
+}

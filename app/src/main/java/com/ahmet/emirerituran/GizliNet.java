@@ -619,6 +619,7 @@ final class GizliNet {
         if (o.has("fwd")) {
             // v1.6.0 YENİDEN ADRESLE: asıl gönderenin imzası doğrulanmadan gösterilmez; YENİDEN ADRESLENEMEZ işaretliyse reddedilir
             JSONObject f = o.optJSONObject("fwd"); String why = GizliCtl.fwdCheck(f);
+            if (why == null && f != null && f.optString("text").startsWith(CuzdanServis.PREFIX)) why = "cüzdan mesajı yeniden adreslenemez";
             if (why != null) {
                 if (st().msgByMid(k.id, mid, 0) == null && !GizliCtl.seen(fwdDrops, mid)) { GizliCtl.markSeen(fwdDrops, mid); sysMsg(k, "⚠ Yeniden adreslenmiş ileti reddedildi (" + why + ")."); }
                 return -1;
@@ -631,6 +632,14 @@ final class GizliNet {
             else body.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez.");
         }
         JSONObject ag = GizliAig.sanitize(o.optJSONObject("aig")); if (ag != null) body.put("aig", ag);
+        if (!o.has("fwd") && text.startsWith(CuzdanServis.PREFIX)) {
+            // v1.7.0 cüzdan mesajı: imza/alıcı/ağ doğrulaması burada; sahte/imzasız adres kaydedilmez, değişiklik uyarılır
+            if (st().msgByMid(k.id, mid, 0) != null) return -1;
+            JSONObject wc = CuzdanServis.get(ctx).incoming(k, myId(), text);
+            body.put("wc", wc); body.put("text", CuzdanServis.summary(wc));
+            if (!wc.optBoolean("ok")) sysMsg(k, "⚠ Cüzdan mesajı reddedildi: " + wc.optString("error"));
+            else if (wc.has("changed")) sysMsg(k, "⚠ DİKKAT: Bu kişinin " + wc.optString("changed") + " adresi DEĞİŞTİ. Yeni adres siz onaylayana kadar kullanılmaz; kişiyle ayrı bir kanaldan doğrulayın.");
+        }
         return st().insertMsg(mid, k.id, 0, System.currentTimeMillis(), 0, Math.max(0, o.optInt("ttl")), "t", body);
     }
 

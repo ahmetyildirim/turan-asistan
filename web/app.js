@@ -1413,6 +1413,11 @@
       return;
     }
     // Gizli Hat: yalnızca yerel, bulut/çözümleme yok
+    if (p.intent === 'cuzdan_open') {
+      if (N && N.openGizliWallet) { reply(TI.SAY.cuzdan); stopListen(); closeVoice(); N.openGizliWallet(); }
+      else reply('Komutanım, gizli cüzdan yalnızca Android uygulamasında. Arz ederim.');
+      return;
+    }
     if (p.intent === 'gizli_open') {
       if (N && N.openGizli) { reply(TI.SAY.gizli); stopListen(); closeVoice(); N.openGizli(); }
       else reply('Komutanım, Gizli Hat yalnızca Android uygulamasında. Arz ederim.');

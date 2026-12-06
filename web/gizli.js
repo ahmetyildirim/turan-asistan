@@ -8,7 +8,7 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function J(s, d) { try { return JSON.parse(s); } catch (e) { return d; } }
   function toast(t, ms) { var e = $('toast'); e.textContent = t; e.classList.remove('hidden'); clearTimeout(S.timers.toast); S.timers.toast = setTimeout(function () { e.classList.add('hidden'); }, ms || 3200); }
-  function show(v) { ['vLock', 'vSetup', 'vHome', 'vChat', 'vSettings', 'vHelp'].forEach(function (x) { $(x).classList.toggle('hidden', x !== v); }); S.view = v; }
+  function show(v) { ['vLock', 'vSetup', 'vHome', 'vChat', 'vSettings', 'vHelp', 'vWallet'].forEach(function (x) { $(x).classList.toggle('hidden', x !== v); }); S.view = v; }
   function hhmm(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
   function ago(t) { var s = Math.round((Date.now() - t) / 1000); if (s < 60) return s + ' sn önce'; if (s < 3600) return Math.round(s / 60) + ' dk önce'; return Math.round(s / 3600) + ' saat önce'; }
   function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
@@ -155,6 +155,7 @@
 
   // ---------- ana ekran ----------
   function renderHome() {
+    if (G.wantWallet && G.wantWallet() && window.Cz) { setTimeout(function () { Cz.open(); }, 0); }
     if (!S.st || !S.st.id) return;
     $('myId').textContent = S.st.id; $('myFp').textContent = 'Parmak izi: ' + S.st.fp;
     var list = J(G.contacts(), []); var box = $('contactList'); box.innerHTML = '';
@@ -331,6 +332,7 @@
           '<div class="prog">' + (st2 === 'missing' ? '⚠ Eksik: ' + (nn - hv) + ' parça (' + hv + '/' + nn + ')' + (m.bad ? ' · bozuk gelen: ' + m.bad : '') : st2 === 'corrupt' ? '⚠ Dosya özeti tutmadı; parçalar silindi' : 'alınıyor ' + hv + '/' + nn + ' parça') + '</div>' +
           (m.cancelled ? '' : '<button class="rrBtn">↻ TEKRAR İSTE</button>');
       }
+      if (m.wc && window.Cz) body = Cz.card(m);   // v1.7.0 imzalı cüzdan kartı
       body = ctlDecor(m, body);
       var stx = '';
       if (m.dir === 1) {
@@ -588,7 +590,7 @@
   // ---------- menüler ----------
   function chatMenu() {
     var c = S.contact; if (!c) return;
-    sheet(c.name, [
+    sheet(c.name, (window.Cz ? Cz.chatItems(c.cid) : []).concat([
       { label: '📞 Sesli ara (Tor)', fn: doCall },
       { label: '⏱ Kaybolan mesajlar: ' + ttlText(c.ttl), fn: ttlMenu },
       { label: '🔐 Güvenlik numarası / doğrula', fn: safety },
@@ -599,7 +601,7 @@
       { label: '⛔ Engelle', fn: function () { if (confirm('Bu kişi engellensin mi? Size bağlanamaz, sohbet silinir.')) { G.contactAction(c.cid, 'block', ''); leaveChat(); } } },
       { label: '🗑 Kişiyi sil', fn: function () { if (confirm('Kişi ve tüm sohbet silinsin mi?')) { G.contactAction(c.cid, 'remove', ''); leaveChat(); } } },
       { label: 'Kapat' }
-    ]);
+    ]));
   }
   // v1.6.0 Kurye paketi
   function courierOut() {
@@ -767,6 +769,8 @@
     attach: function () { G.pickFile(S.cur); },
     call: doCall,
     chatMenu: function () { if (S.gid) groupMenu(); else chatMenu(); },
+    wallet: function () { if (window.Cz) Cz.open(); },
+    walletBack: function () { if (window.Cz) Cz.back(); renderHome(); },
     newGroup: newGroup,
     courierIn: courierIn,
     aig: aigMenu,
@@ -816,10 +820,13 @@
   window.__gzWiped = function () { S.cur = 0; S.gid = null; S.view = ''; ['sheet', 'circOv', 'callOv', 'imgOv'].forEach(function (x) { $(x).classList.add('hidden'); }); refresh(); };
   window.__gzBack = function () {
     var ovs = ['sheet', 'circOv', 'imgOv']; for (var i = 0; i < ovs.length; i++) if (!$(ovs[i]).classList.contains('hidden')) { $(ovs[i]).classList.add('hidden'); return true; }
+    if (S.view === 'vWallet' && window.Cz) return Cz.back();
     if (S.view === 'vChat') { leaveChat(); return true; }
     if (S.view === 'vSettings' || S.view === 'vHelp') { show(S.view === 'vHelp' ? (S.helpFrom || 'vHome') : 'vHome'); return true; }
     return false;
   };
+  // v1.7.0 cüzdan arayüzüne yardımcılar
+  window.GZ = { esc: esc, J: J, toast: toast, show: show, sheet: sheet, closeSheet: closeSheet, prompt2: prompt2, ago: ago, S: S, loadChat: function (x) { loadChat(x); } };
   setInterval(function () { if (S.st && S.st.call && S.st.call.state !== 'idle') renderCall(J(G.callStatus(), {})); }, 1000);
   refresh();
 })();

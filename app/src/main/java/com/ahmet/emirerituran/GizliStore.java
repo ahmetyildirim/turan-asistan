@@ -139,6 +139,7 @@ final class GizliStore extends SQLiteOpenHelper {
     synchronized byte[] meta(String k) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT v FROM meta WHERE k=?", new String[]{k})) { return c.moveToFirst() ? dec(c.getBlob(0)) : null; }
     }
+    synchronized void metaDel(String k) { getWritableDatabase().delete("meta", "k=?", new String[]{k}); }
     synchronized void meta(String k, byte[] v) {
         ContentValues cv = new ContentValues(); cv.put("k", k); cv.put("v", enc(v));
         getWritableDatabase().insertWithOnConflict("meta", null, cv, SQLiteDatabase.CONFLICT_REPLACE);

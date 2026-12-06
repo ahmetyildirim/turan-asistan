@@ -57,6 +57,8 @@ class CuzdanBdk(mnemonic: String, net: String) : AutoCloseable {
         client(electrumUrl, socksPort).use { c ->
             val req = wallet.startFullScan().build()
             wallet.applyUpdate(c.fullScan(req, 25uL, 10uL, true))
+            // Boşluk sınırının ötesinde açıklanmış (kişilere verilmiş) adresler de taransın
+            wallet.applyUpdate(c.sync(wallet.startSyncWithRevealedSpks().build(), 10uL, true))
         }
     }
 

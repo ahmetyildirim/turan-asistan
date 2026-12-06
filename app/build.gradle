@@ -16,6 +16,10 @@ android {
         // Telefon sürümü: ARM; emülatör testi için -Pemu ile x86_64
         // Güncelleme bildirimi (Drive'daki turan-guncelleme.json; kimliği sabit). -PupdateUrl=… ile test için değiştirilebilir.
         // Gizli Hat ekranında FLAG_SECURE (ekran görüntüsü engeli). Yalnız emülatör testinde -PgzTestShots ile kapatılır.
+        // v1.7.0 cüzdan: ANA AĞ KAPALI (Ahmet ayrıca onaylayacak). release.sh bunu ve WALLET_TEST_SOCKS=0'ı doğrular.
+        buildConfigField 'boolean', 'WALLET_MAINNET', 'false'
+        // Yalnız -Pemu -PwalletTestSocks=N ile: emülatörde yerel regtest için Tor yerine 127.0.0.1:N (adb reverse) SOCKS. Sürüm derlemesinde 0.
+        buildConfigField 'int', 'WALLET_TEST_SOCKS', (project.hasProperty('emu') && project.hasProperty('walletTestSocks')) ? project.property('walletTestSocks').toString() : '0'
         buildConfigField 'boolean', 'GZ_SECURE', project.hasProperty('gzTestShots') ? 'false' : 'true'
         buildConfigField 'String', 'UPDATE_MANIFEST_URL', '"' + (project.findProperty('updateUrl') ?: 'https://drive.usercontent.google.com/download?id=1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86&export=download&confirm=t') + '"'
         manifestPlaceholders = [cleartext: project.hasProperty('emu') ? 'true' : 'false']
@@ -74,7 +78,7 @@ android {
 // Web arayüzünü her derlemede assets/www'ye kopyala
 tasks.register('copyWeb', Copy) {
     // Web arayüzünün kaynağı depodaki web/ klasörü; -PwebDir=/yol ile değiştirilebilir
-    from(project.findProperty('webDir') ?: rootProject.file('web')) { include 'index.html', 'style.css', 'app.js', 'sched.js', 'comm.js', 'intent.js', 'tasks.js', 'planner.js', 'gizli.html', 'gizli.css', 'gizli.js', 'manifest.json', 'icons/**' }
+    from(project.findProperty('webDir') ?: rootProject.file('web')) { include 'index.html', 'style.css', 'app.js', 'sched.js', 'comm.js', 'intent.js', 'tasks.js', 'planner.js', 'gizli.html', 'gizli.css', 'gizli.js', 'cuzdan.js', 'manifest.json', 'icons/**' }
     into "$projectDir/src/main/assets/www"
 }
 preBuild.dependsOn copyWeb

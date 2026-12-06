@@ -91,6 +91,8 @@ public class GizliActivity extends Activity {
         // Yalnız emülatör test derlemesinde (-PgzTestShots → GZ_SECURE=false) uzaktan WebView hata ayıklama; sürüm derlemesinde asla açılmaz
         if (!BuildConfig.GZ_SECURE) WebView.setWebContentsDebuggingEnabled(true);
         web.addJavascriptInterface(new Bridge(), "GizliNative");
+        web.addJavascriptInterface(new Cuzdan(), "CuzdanNative");
+        CuzdanServis.get(this).ui = (t, d) -> ui.post(() -> js("__cz", t, d == null ? "{}" : d.toString()));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
         });
@@ -134,6 +136,65 @@ public class GizliActivity extends Activity {
     private GizliNet net() { return GizliNet.get(this); }
     private boolean allowed() { return unlocked || !GizliStore.exists(this) || !st().pinSet(); }
 
+
+    // ---------- v1.7.0 gizli cüzdan köprüsü (YALNIZ TEST AĞLARI) ----------
+    private CuzdanServis cz() { return CuzdanServis.get(this); }
+    private int bioMode; private String bioPin;
+    class Cuzdan {
+        @JavascriptInterface public String status() { return allowed() ? cz().status().toString() : err("Kilitli"); }
+        @JavascriptInterface public String create(String pin) { return allowed() ? cz().create(pin).toString() : err("Kilitli"); }
+        @JavascriptInterface public String restore(String words, String pin) { return allowed() ? cz().restore(words, pin).toString() : err("Kilitli"); }
+        @JavascriptInterface public String confirmBackup(String a) { return allowed() ? cz().confirmBackup(a).toString() : err("Kilitli"); }
+        @JavascriptInterface public String unlock(String pin) { return allowed() ? cz().unlock(pin).toString() : err("Kilitli"); }
+        @JavascriptInterface public void lock() { cz().lock(); }
+        /** mode 1 = aç, 2 = gönderimi onayla, 3 = biyometriyi etkinleştir (pin gerekli) */
+        @JavascriptInterface public void bio(int mode, String pin) { if (allowed()) { bioMode = mode; bioPin = pin; ui.post(GizliActivity.this::cuzdanBio); } }
+        @JavascriptInterface public String settings() { return allowed() ? cz().settings().toString() : "{}"; }
+        @JavascriptInterface public String setSetting(String k, String v) { return allowed() ? cz().setSetting(k, v).toString() : err("Kilitli"); }
+        @JavascriptInterface public String receive(String coin, boolean fresh) {
+            if (!allowed()) return err("Kilitli"); JSONObject r = cz().receive(coin, fresh);
+            try { if (r.optBoolean("ok")) r.put("png", qrData(r.getString("uri"))); } catch (Exception ignored) {}
+            return r.toString();
+        }
+        @JavascriptInterface public void refresh(String coin) { if (allowed()) cz().refresh(coin); }
+        @JavascriptInterface public String history(String coin) { return allowed() ? cz().history(coin).toString() : "[]"; }
+        @JavascriptInterface public void prepare(String coin, String to, String amount) { if (allowed()) cz().prepare(coin, to, amount, 0); }
+        @JavascriptInterface public void payContact(long cid, String coin, String amount) { if (allowed()) cz().payContact(net(), cid, coin, amount); }
+        @JavascriptInterface public void cancelSend() { cz().cancelSend(); }
+        @JavascriptInterface public void confirm(String pin) { if (allowed()) cz().confirm(pin, false, net()); }
+        @JavascriptInterface public String peer(long cid) { return allowed() ? cz().peer(cid).toString() : "{}"; }
+        @JavascriptInterface public String sendAddrs(long cid) { return allowed() ? cz().sendMyAddrs(net(), cid).toString() : err("Kilitli"); }
+        @JavascriptInterface public String requestPay(long cid, String coin, String amount, String memo) { return allowed() ? cz().requestPay(net(), cid, coin, amount, memo).toString() : err("Kilitli"); }
+        @JavascriptInterface public String acceptChange(long cid) { return allowed() ? cz().acceptChange(cid).toString() : err("Kilitli"); }
+        @JavascriptInterface public String wipe(String confirm) { return allowed() ? cz().wipe(confirm).toString() : err("Kilitli"); }
+        /** Adres kopyalama: hassas işaretli, 30 sn sonra pano temizlenir. */
+        @JavascriptInterface public void copy(String t) {
+            if (!allowed()) return;
+            ui.post(() -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE); ClipData cd = ClipData.newPlainText("Cüzdan", t);
+                if (Build.VERSION.SDK_INT >= 24) { PersistableBundle ex = new PersistableBundle(); ex.putBoolean("android.content.extra.IS_SENSITIVE", true); cd.getDescription().setExtras(ex); }
+                cm.setPrimaryClip(cd); ui.postDelayed(() -> clearClip(t), 30000);
+            });
+        }
+    }
+    private void cuzdanBio() {
+        if (Build.VERSION.SDK_INT < 28) { toast("Biyometri bu Android sürümünde yok; PIN kullanın."); return; }
+        final int mode = bioMode; final String pin = bioPin; bioPin = null;
+        try {
+            final javax.crypto.Cipher c = cz().bioCipher(mode == 3);
+            BiometricPrompt p = new BiometricPrompt.Builder(this).setTitle("Gizli cüzdan").setSubtitle(mode == 2 ? "Gönderimi onaylayın" : mode == 3 ? "Biyometriyi etkinleştirin" : "Cüzdanı açın")
+                    .setNegativeButton("PIN kullan", getMainExecutor(), (d, w) -> js("__cz", "bioCancel", "{}")).build();
+            p.authenticate(new BiometricPrompt.CryptoObject(c), new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                    javax.crypto.Cipher ok = r.getCryptoObject().getCipher();
+                    if (mode == 3) { js("__cz", "bioSet", cz().bioEnable(ok, pin).toString()); return; }
+                    JSONObject u = cz().bioUnlock(ok);
+                    if (mode == 2 && u.optBoolean("ok")) cz().confirm(null, true, net()); else js("__cz", "bioUnlock", u.toString());
+                }
+            });
+        } catch (Exception e) { toast("Biyometrik doğrulama kullanılamıyor; PIN kullanın."); js("__cz", "bioCancel", "{}"); }
+    }
+
     // ---------- köprü ----------
     final class Bridge {
         @JavascriptInterface public String state() {
@@ -167,7 +228,9 @@ public class GizliActivity extends Activity {
             return "{\"ok\":false,\"fails\":" + f + "}";
         }
         @JavascriptInterface public void bioUnlock() { ui.post(GizliActivity.this::bio); }
-        @JavascriptInterface public void lockNow() { unlocked = false; }
+        @JavascriptInterface public void lockNow() { unlocked = false; cz().lock(); }
+        /** v1.7.0: sesli komutla açıldıysa (cüzdan/bakiye) kilit açılınca cüzdan ekranına geç. */
+        @JavascriptInterface public boolean wantWallet() { boolean w = getIntent() != null && getIntent().getBooleanExtra("cuzdan", false); if (w) getIntent().removeExtra("cuzdan"); return w; }
         @JavascriptInterface public void online(boolean on) {
             if (!allowed()) return;
             if (on && !Karartma.lineOpen(Karartma.get(GizliActivity.this))) return;   // SİYAH: yalnız "Hat aç"
@@ -271,6 +334,9 @@ public class GizliActivity extends Activity {
                     if ("p".equals(m.kind)) { for (String key : new String[]{"name", "mime", "size", "n", "have", "status", "thumb", "bad"}) if (m.body.has(key)) o.put(key, m.body.get(key)); }
                     else if ("f".equals(m.kind)) { o.put("name", m.body.optString("name")); o.put("mime", m.body.optString("mime")); o.put("size", m.body.optLong("size")); if (m.body.has("thumb")) o.put("thumb", m.body.optString("thumb")); }
                     else o.put("text", m.body.optString("text"));
+                    if (m.body.has("wc")) o.put("wc", m.body.getJSONObject("wc"));
+                    else if ("t".equals(m.kind) && m.dir == 1 && m.body.optString("text").startsWith(CuzdanServis.PREFIX)) { JSONObject wc = CuzdanServis.outCard(m.body.optString("text")); o.put("wc", wc); o.put("text", CuzdanServis.summary(wc)); }
+                    if (o.has("wc") && o.getJSONObject("wc").has("txid")) o.getJSONObject("wc").put("conf", CuzdanServis.get(GizliActivity.this).confs(o.getJSONObject("wc").optString("txid")));
                 } catch (Exception ignored) {}
                 a.put(o);
             }

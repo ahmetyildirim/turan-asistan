@@ -1172,6 +1172,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openAppDetails() { ui.post(MainActivity.this::openAppSettings); }
 
         // ----- Gizli Hat -----
+        @JavascriptInterface public void openGizliWallet() {
+            runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GizliActivity.class).putExtra("cuzdan", true)));
+        }
         @JavascriptInterface public void openGizli() {
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, GizliActivity.class)));
         }

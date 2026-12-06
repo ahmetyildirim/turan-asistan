@@ -19,6 +19,9 @@ eq('Turan, şu görevi kaydet → görev sor', [I('Turan, şu görevi kaydet'), 
 eq('toner sayımını tamamladık kapat', [I('toner sayımını tamamladık kapat'), P('toner sayımını tamamladık kapat').slots.q], ['task_close', 'toner sayımını']);
 eq('gizli hattı aç → yalnızca yerel', [I('gizli hattı aç'), P('gizli hattı aç').localOnly], ['gizli_open', true]);
 eq('Turan gizli hattı aç', I('Turan, gizli hattı aç'), 'gizli_open');
+eq('cüzdan → yerel cüzdan', [I('cüzdanı aç'), P('cüzdanı aç').localOnly], ['cuzdan_open', true]);
+eq('bakiye → yerel cüzdan', [I('bakiyem ne kadar'), P('Turan bakiye').localOnly], ['cuzdan_open', true]);
+eq('cuzdan (aksansız)', I('cuzdan'), 'cuzdan_open');
 eq('Emir eri Turan uyandırma', I('Emir eri Turan, şu görevi kaydet'), 'ask_task');
 
 // --- Görev kaydet / ekle (tarih + ayrıntı) ---
