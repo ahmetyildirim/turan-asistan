@@ -7,15 +7,15 @@ import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * v1.7.0 adres üretimi ve doğrulaması (saf). Her coinde sağlama + ağ öneki denetlenir; ANA AĞ adresleri reddedilir
- * ({@link #MAINNET} derleme sabiti false: bu sürüm yalnız test ağları).
+ * v1.8.1 adres üretimi ve doğrulaması (saf). Her coinde sağlama + ağ öneki denetlenir. YALNIZ ANA AĞLAR (t111u/t114u):
+ * Bitcoin mainnet, Monero mainnet, Ethereum L1 (chainId 1), Solana mainnet-beta. Test ağı adresleri reddedilir.
  */
 final class CuzdanAdres {
     private CuzdanAdres() {}
-    /** Ana ağ kapalı. Ahmet ayrıca onaylayana kadar false kalır; true yapmak release.sh korumasına takılır. */
-    static final boolean MAINNET = false;
+    /** v1.8.1: Ahmet'in onayıyla (t111u) ana ağ AÇIK; test ağları kaldırıldı. release.sh true olduğunu doğrular. */
+    static final boolean MAINNET = true;
 
-    enum Coin { XMR, BTC, ETH }
+    enum Coin { XMR, BTC, ETH, SOL }
     static final class Sonuc {
         final boolean ok; final String hata, uyari, tur;
         Sonuc(boolean ok, String hata, String uyari, String tur) { this.ok = ok; this.hata = hata; this.uyari = uyari; this.tur = tur; }
@@ -23,11 +23,11 @@ final class CuzdanAdres {
         static Sonuc yes(String tur, String uyari) { return new Sonuc(true, null, uyari, tur); }
     }
 
-    static Sonuc check(Coin c, String a, String net) {
+    static Sonuc check(Coin c, String a) {
         if (a == null) return Sonuc.no("Adres boş.");
         a = a.trim();
         if (a.length() < 20 || a.length() > 120 || !a.matches("[0-9A-Za-z]+")) return Sonuc.no("Adres biçimi geçersiz.");
-        switch (c) { case BTC: return btc(a, net); case ETH: return eth(a); default: return xmr(a, net); }
+        switch (c) { case BTC: return btc(a); case ETH: return eth(a); case SOL: return sol(a); default: return xmr(a); }
     }
 
     // ---------- Bitcoin ----------
@@ -53,18 +53,19 @@ final class CuzdanAdres {
         for (int i = 0; i < 6; i++) sb.append(B32.charAt((mod >> (5 * (5 - i))) & 31));
         return sb.toString();
     }
-    static String hrp(String net) { return "regtest".equals(net) ? "bcrt" : "tb"; }
-    /** BIP84 P2WPKH (sıkıştırılmış açık anahtardan). */
-    static String p2wpkh(byte[] pub33, String net) { return segwit(hrp(net), 0, CuzdanKripto.hash160(pub33)); }
-    static Sonuc btc(String a, String net) {
+    static final String HRP = "bc";
+    /** BIP84 P2WPKH (sıkıştırılmış açık anahtardan), ana ağ. */
+    static String p2wpkh(byte[] pub33) { return segwit(HRP, 0, CuzdanKripto.hash160(pub33)); }
+    static final String TEST_NET = "Bu bir TEST AĞI adresi. Bu sürüm yalnız ANA AĞ kullanır; test ağı adresine gönderilen gerçek para kaybolur.";
+    static Sonuc btc(String a) {
         String lo = a.toLowerCase(Locale.ROOT);
-        if (a.length() <= 35 && a.matches("[mn2135][1-9A-HJ-NP-Za-km-z]{25,34}")) return base58btc(a, net); // eski tip (base58check)
+        if (a.length() <= 35 && a.matches("[mn2135][1-9A-HJ-NP-Za-km-z]{25,34}")) return base58btc(a); // eski tip (base58check)
         if (!a.equals(lo) && !a.equals(a.toUpperCase(Locale.ROOT))) return Sonuc.no("Karışık büyük/küçük harf: geçersiz Bitcoin adresi.");
-        if (lo.startsWith("bc1")) return MAINNET ? Sonuc.no("ana ağ") : Sonuc.no("Bu ANA AĞ Bitcoin adresi. Bu sürüm yalnız TEST AĞI kullanır — gerçek para gönderilemez.");
         int sep = lo.lastIndexOf('1');
         if (sep < 1) return Sonuc.no("Adres biçimi geçersiz.");
         String h = lo.substring(0, sep);
-        if (!h.equals(hrp(net))) return Sonuc.no("Adres bu ağa (" + net + ") ait değil.");
+        if (h.equals("tb") || h.equals("bcrt")) return Sonuc.no(TEST_NET);
+        if (!h.equals(HRP)) return Sonuc.no("Adres Bitcoin ana ağına ait değil.");
         String dp = lo.substring(sep + 1); if (dp.length() < 6) return Sonuc.no("Adres kısa.");
         byte[] data = new byte[dp.length()]; for (int i = 0; i < dp.length(); i++) { int v = B32.indexOf(dp.charAt(i)); if (v < 0) return Sonuc.no("Geçersiz karakter."); data[i] = (byte) v; }
         byte[] he = hrpExpand(h); byte[] v = new byte[he.length + data.length]; System.arraycopy(he, 0, v, 0, he.length); System.arraycopy(data, 0, v, he.length, data.length);
@@ -85,12 +86,12 @@ final class CuzdanAdres {
         int z = 0; while (z < s.length() && s.charAt(z) == '1') z++;
         byte[] o = new byte[z + b.length]; System.arraycopy(b, 0, o, z, b.length); return o;
     }
-    static Sonuc base58btc(String a, String net) {
+    static Sonuc base58btc(String a) {
         byte[] d = b58decode(a); if (d == null || d.length != 25) return Sonuc.no("Adres biçimi geçersiz.");
         byte[] h = CuzdanKripto.sha256(CuzdanKripto.sha256(Arrays.copyOfRange(d, 0, 21)));
         for (int i = 0; i < 4; i++) if (h[i] != d[21 + i]) return Sonuc.no("Sağlama tutmuyor — adreste yazım hatası var.");
-        int p = d[0] & 0xff; if (p == 0x6f) return Sonuc.yes("p2pkh", "Eski tip adres (segwit değil)."); if (p == 0xc4) return Sonuc.yes("p2sh", null);
-        if (p == 0x00 || p == 0x05) return Sonuc.no("Bu ANA AĞ Bitcoin adresi. Bu sürüm yalnız TEST AĞI kullanır — gerçek para gönderilemez.");
+        int p = d[0] & 0xff; if (p == 0x00) return Sonuc.yes("p2pkh", "Eski tip adres (segwit değil)."); if (p == 0x05) return Sonuc.yes("p2sh", null);
+        if (p == 0x6f || p == 0xc4) return Sonuc.no(TEST_NET);
         return Sonuc.no("Bilinmeyen adres öneki.");
     }
 
@@ -109,7 +110,23 @@ final class CuzdanAdres {
         if (mixed) return checksum(body).equals(a) ? Sonuc.yes("eoa", null) : Sonuc.no("EIP-55 sağlaması tutmuyor — adreste yazım hatası var.");
         return Sonuc.yes("eoa", "Adres sağlamasız (tamamı küçük/büyük harf); karşı taraftan imzalı adres isteyin.");
     }
-    /** Ethereum ağ etiketi (adres ağdan bağımsız; ağ zinciri kimliğiyle ayrılır). */
+    // ---------- Solana ----------
+    static String b58encode(byte[] b) {
+        int z = 0; while (z < b.length && b[z] == 0) z++;
+        StringBuilder sb = new StringBuilder(); BigInteger v = new BigInteger(1, b), f = BigInteger.valueOf(58);
+        while (v.signum() > 0) { BigInteger[] qr = v.divideAndRemainder(f); sb.append(B58.charAt(qr[1].intValue())); v = qr[0]; }
+        for (int i = 0; i < z; i++) sb.append('1');
+        return sb.reverse().toString();
+    }
+    /** Solana: base58, tam 32 bayt; eğri dışı (PDA) adrese uyarı; sistem programı/sıfır reddedilir. Ağdan bağımsız biçim: ağ genesis özetiyle denetlenir. */
+    static Sonuc sol(String a) {
+        if (a.length() < 32 || a.length() > 44) return Sonuc.no("Solana adresi 32–44 karakter base58 olmalı.");
+        byte[] d = b58decode(a); if (d == null || d.length != 32 || !b58encode(d).equals(a)) return Sonuc.no("Solana adresi geçersiz (base58 32 bayt değil).");
+        boolean zero = true; for (byte x : d) if (x != 0) { zero = false; break; }
+        if (zero) return Sonuc.no("Sistem programı adresi: gönderilen para kaybolur.");
+        boolean onCurve; try { onCurve = org.bouncycastle.math.ec.rfc8032.Ed25519.validatePublicKeyFull(d, 0); } catch (Throwable t) { onCurve = true; }
+        return Sonuc.yes(onCurve ? "eoa" : "pda", onCurve ? null : "Adres bir cüzdan anahtarı değil (program türetilmiş adres). Yalnız alıcı bunu açıkça istediyse gönderin.");
+    }
 
     // ---------- Monero ----------
     static final int[] XB = {0, 2, 3, 5, 6, 7, 9, 10, 11};
@@ -126,18 +143,15 @@ final class CuzdanAdres {
         }
         return out;
     }
-    static Sonuc xmr(String a, String net) {
+    static Sonuc xmr(String a) {
         byte[] d = xmrB58decode(a); if (d == null || (d.length != 69 && d.length != 77)) return Sonuc.no("Monero adresi biçimi geçersiz.");
         byte[] h = CuzdanKripto.keccak256(Arrays.copyOfRange(d, 0, d.length - 4));
         for (int i = 0; i < 4; i++) if (h[i] != d[d.length - 4 + i]) return Sonuc.no("Sağlama tutmuyor — adreste yazım hatası var.");
         int p = d[0] & 0xff; // tek bayt varint önekler (18..63 < 128)
-        if (p == 18 || p == 19 || p == 42) return Sonuc.no("Bu ANA AĞ Monero adresi. Bu sürüm yalnız STAGENET kullanır — gerçek para gönderilemez.");
-        boolean stage = p == 24 || p == 25 || p == 36, test = p == 53 || p == 54 || p == 63;
-        if ("stagenet".equals(net) && !stage) return Sonuc.no("Adres stagenet'e ait değil.");
-        if ("testnet".equals(net) && !test) return Sonuc.no("Adres testnet'e ait değil.");
-        if (!stage && !test) return Sonuc.no("Bilinmeyen Monero ağ öneki.");
-        boolean integrated = p == 25 || p == 54;
+        if (p == 24 || p == 25 || p == 36 || p == 53 || p == 54 || p == 63) return Sonuc.no(TEST_NET);
+        if (p != 18 && p != 19 && p != 42) return Sonuc.no("Bilinmeyen Monero ağ öneki.");
+        boolean integrated = p == 19;
         if (integrated != (d.length == 77)) return Sonuc.no("Monero adresi uzunluğu öneke uymuyor.");
-        return Sonuc.yes(integrated ? "integrated" : (p == 36 || p == 63) ? "subaddress" : "standard", null);
+        return Sonuc.yes(integrated ? "integrated" : p == 42 ? "subaddress" : "standard", null);
     }
 }

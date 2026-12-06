@@ -8,7 +8,7 @@ import org.junit.Test;
 import java.math.BigInteger;
 
 /**
- * v1.7.0 yerel regtest (anvil, zincir 31337): gerçek düğüm bizim imzaladığımız EIP-1559 işlemleri kabul ediyor mu?
+ * v1.7.0/v1.8.1 yerel anvil (--chain-id 1: ana ağ zincir kimliği, YEREL, gerçek para yok): gerçek düğüm bizim imzaladığımız EIP-1559 işlemleri kabul ediyor mu?
  * Gönderme ve alma, iki cüzdan arasında; tüm RPC trafiği sahte Tor SOCKS vekilinden geçer. ANVIL=http://127.0.0.1:8545 yoksa atlanır.
  */
 public class CuzdanEthAnvilIT {
@@ -17,19 +17,19 @@ public class CuzdanEthAnvilIT {
         String url = System.getenv("ANVIL"); assumeTrue(url != null);
         try (FakeSocks fs = new FakeSocks()) {
             CuzdanEth.Client c = new CuzdanEth.Client(fs.port(), url);
-            assertEquals(CuzdanEth.ANVIL, c.chainId());
+            assertEquals(CuzdanEth.MAINNET, c.chainId());
             byte[] mine = CuzdanKripto.derive(CuzdanKripto.seed(CuzdanKripto.mnemonic(GizliCrypto.rand(16)), ""), CuzdanEth.PATH).key;
             String me = CuzdanAdres.ethFromPub(CuzdanKripto.pub(mine, false)), a0 = CuzdanAdres.ethFromPub(CuzdanKripto.pub(ANVIL0, false));
             assertEquals("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", a0);
             // 1) cüzdan A (anvil hesabı) → bizim yeni cüzdanımız: 1 ETH
-            CuzdanEth.Tx t = new CuzdanEth.Tx(); t.chainId = CuzdanEth.ANVIL; t.nonce = c.nonce(a0); t.tip = c.tip(); t.maxFee = c.gasPrice().multiply(BigInteger.valueOf(2)).add(t.tip);
+            CuzdanEth.Tx t = new CuzdanEth.Tx(); t.chainId = CuzdanEth.MAINNET; t.nonce = c.nonce(a0); t.tip = c.tip(); t.maxFee = c.gasPrice().multiply(BigInteger.valueOf(2)).add(t.tip);
             t.gas = BigInteger.valueOf(21000); t.value = BigInteger.TEN.pow(18); t.to = me;
             CuzdanEth.Signed s = CuzdanEth.sign(t, ANVIL0);
             assertEquals(s.hash, c.send(s.raw));
             assertTrue(c.confirmations(s.hash) >= 1);
             assertEquals(BigInteger.TEN.pow(18), c.balance(me));
             // 2) bizim cüzdan → A: 0.4 ETH (alma + gönderme)
-            CuzdanEth.Tx u = new CuzdanEth.Tx(); u.chainId = CuzdanEth.ANVIL; u.nonce = c.nonce(me); u.tip = c.tip(); u.maxFee = c.gasPrice().multiply(BigInteger.valueOf(2)).add(u.tip);
+            CuzdanEth.Tx u = new CuzdanEth.Tx(); u.chainId = CuzdanEth.MAINNET; u.nonce = c.nonce(me); u.tip = c.tip(); u.maxFee = c.gasPrice().multiply(BigInteger.valueOf(2)).add(u.tip);
             u.gas = BigInteger.valueOf(21000); u.value = new BigInteger("400000000000000000"); u.to = a0;
             CuzdanEth.Signed s2 = CuzdanEth.sign(u, mine);
             assertEquals(s2.hash, c.send(s2.raw));

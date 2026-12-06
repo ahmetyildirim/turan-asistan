@@ -81,8 +81,8 @@ public class GizliFuzzTest {
 
     @Test public void cuzdanVeDenetimMesajlari() throws Exception {
         byte[] a = GizliCrypto.newSeed(); String idB = GizliCrypto.idOf(GizliCrypto.edPublic(GizliCrypto.newSeed()));
-        CuzdanMesaj.Nets n = new CuzdanMesaj.Nets("stagenet", "testnet", 11155111L);
-        String req = CuzdanMesaj.req(a, idB, "ETH", "11155111", "1000", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "m", 5).toString();
+        CuzdanMesaj.Nets n = CuzdanMesaj.MAIN;
+        String req = CuzdanMesaj.req(a, idB, "ETH", "1", "1000", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "m", 5).toString();
         String ctl = GizliCtl.make(GizliCtl.OP_CANCEL, "c:1", "abc", "t", 1, null, a, 5).toString();
         for (int i = 0; i < N; i++) {
             String s1 = mutateS(req), s2 = mutateS(ctl);

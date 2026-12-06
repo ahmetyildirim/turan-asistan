@@ -66,7 +66,7 @@
         </div>
         <div class="muted small" id="myFp"></div>
       </div>
-      <button class="link wide" data-act="wallet">💰 Gizli cüzdan (TEST AĞI)</button>
+      <button class="link wide" data-act="wallet">💰 Gizli cüzdan (gerçek para)</button>
       <button class="link wide" data-act="aig">📇 Adres grupları (AIG)</button>
       <button class="link wide" data-act="kapi">🚪 KAPI / İç hat</button>
       <button class="link wide" data-act="yakin">📡 Yakın muhabere</button>
@@ -146,18 +146,18 @@
 
   <!-- Yardım -->
   <section id="vWallet" class="view hidden">
-    <div class="top"><button class="ib" data-act="walletBack" aria-label="Geri">←</button><b>💰 Gizli cüzdan · TEST AĞI</b><span></span></div>
+    <div class="top"><button class="ib" data-act="walletBack" aria-label="Geri">←</button><b>💰 Gizli cüzdan · ANA AĞ</b><span></span></div>
     <div class="scroll" id="czBody"></div>
   </section>
   <section id="vHelp" class="view hidden">
     <div class="top"><button class="ib" data-act="helpBack" aria-label="Geri">←</button><b>Gizli Hat · Yardım ve sınırlar</b><span></span></div>
     <div class="scroll pad12 help">
-      <h3>💰 Gizli cüzdan (v1.7.0 — YALNIZ TEST AĞI)</h3>
+      <h3>💰 Gizli cüzdan (v1.8.1 — GERÇEK PARA, ANA AĞLAR)</h3>
       <ul>
-        <li><b>Gerçek para yok.</b> Monero stagenet, Bitcoin testnet/signet ve Ethereum Sepolia. Ana ağ bu sürümde derlemede kapalıdır. Gerçek coin göndermeyin — kaybolur.</li>
-        <li><b>Saklamasız:</b> anahtarlar yalnız bu telefonda; tohum, cüzdan PIN'i ve Android Keystore korumalı cihaz anahtarıyla şifrelenir. Kurtarma kelimeleri <b>bir kez</b> gösterilir; yedeği 3 kelimeyle doğrularsınız. Monero 25 kelimesi ayrıca gösterilir.</li>
+        <li><b>GERÇEK PARA.</b> Her coin yalnız kendi ana ağında: Bitcoin ana ağı, Monero ana ağı, Ethereum ana ağı (L1, chainId 1; ücret ETH ile), Solana ana ağı (mainnet-beta; ücret SOL ile). Test ağları kaldırıldı; eski test bakiyeleri değersizdi ve silindi. Gönderim geri alınamaz: onay ekranında ağı, tam adresi, tutarı, ücreti ve toplamı kontrol edin. Başka ağın adresi reddedilir. Ethereum adresi diğer EVM zincirlerinde de aynı görünür — yalnız Ethereum ana ağından gönderin/alın.</li>
+        <li><b>Saklamasız:</b> anahtarlar yalnız bu telefonda; tohum, cüzdan PIN'i ve Android Keystore korumalı cihaz anahtarıyla şifrelenir. Kurtarma kelimeleri <b>bir kez</b> gösterilir; yedeği 3 kelimeyle doğrularsınız. Monero 25 kelimesi ayrıca gösterilir. Solana adresi Phantom/Solflare ile aynıdır (m/44'/501'/0'/0'); Bitcoin BIP84, Ethereum m/44'/60'/0'/0/0.</li>
         <li><b>Yalnız Tor:</b> bakiye, ücret ve gönderim bağlantıları uygulamanın Tor'u üzerinden gider; Monero düğümü yalnız .onion olabilir. Arka planda eşitleme yoktur. KIRMIZI karartmada yalnız sizin başlattığınız işlem bağlanır; SİYAH'ta cüzdan ağı kapalıdır.</li>
-        <li><b>Sohbette:</b> ⋯ menüsünden “Adreslerimi gönder” bu kişiye özel, kimliğinizle imzalı adresler yollar (taze Monero alt adresi ve taze Bitcoin adresi). “💰 Gönder” yalnız kişinin doğrulanmış adresine gönderir ve imzalı ödeme kanıtı (Monero'da işlem anahtarıyla) ekler; onay sayısı kartta görünür (Yenile sonrası). İmzasız, sahte, başka kişiye ya da başka ağa ait adres mesajı reddedilir; kişinin adresi değişirse uyarılırsınız ve siz onaylayana kadar eski adres kullanılır.</li>
+        <li><b>Sohbette:</b> ⋯ menüsünden “Adreslerimi gönder” bu kişiye özel, kimliğinizle imzalı adresler yollar (taze Monero alt adresi, taze Bitcoin adresi, Ethereum ve Solana adresi). “💰 Gönder” yalnız kişinin doğrulanmış adresine gönderir ve imzalı ödeme kanıtı (Monero'da işlem anahtarıyla) ekler; onay sayısı kartta görünür (Yenile sonrası). İmzasız, sahte, başka kişiye ya da başka ağa ait adres mesajı reddedilir; kişinin adresi değişirse uyarılırsınız ve siz onaylayana kadar eski adres kullanılır.</li>
         <li>Adres kopyalanırsa pano 30 sn sonra temizlenir. Cüzdan ekranları ekran görüntüsüne kapalıdır. Sesli komut “cüzdan”/“bakiye” yalnız ekranı açar; bakiye sesle okunmaz.</li>
       </ul>
       <h3>Karartma seviyeleri</h3>

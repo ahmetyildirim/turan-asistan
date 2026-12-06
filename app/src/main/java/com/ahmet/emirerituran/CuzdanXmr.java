@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * v1.7.0 gizli cüzdan — Monero (YALNIZ STAGENET). İki kısım:
+ * v1.8.1 gizli cüzdan — Monero (YALNIZ ANA AĞ; t111u). İki kısım:
  *  1) Saf Java: ortak BIP39 tohumundan Monero anahtarları (m/44'/128'/0'/0/0 → keccak → sc_reduce32 = harcama anahtarı;
  *     görüntüleme = sc_reduce32(keccak(harcama)), yani wallet2 açısından "deterministik" cüzdan → 25 kelimelik Monero tohumu ayrıca gösterilir),
  *     ed25519 taban çarpımı ve Monero base58 adres kodlaması.
@@ -17,7 +17,10 @@ import java.util.List;
 final class CuzdanXmr {
     private CuzdanXmr() {}
     static final String PATH = "m/44'/128'/0'/0/0";
-    static final int STAGENET = 24, STAGENET_SUB = 36, TESTNET = 53;
+    static final int MAINNET = 18, MAINNET_SUB = 42;
+    /** Yeni/geri yüklenen ana ağ cüzdanı tarama başlangıcı. Bu tohumun Monero anahtarları Turan'a özgü türetilir ve 1.8.1'den
+     *  (Aralık 2026) önce ana ağda kullanılamazdı; 3.800.000 ≈ Kasım 2026 (salt okunur: 6 Ara 2026 yüksekliği 3.822.158). */
+    static final long RESTORE_HEIGHT = 3_800_000L;
     static final BigInteger P = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19));
     static final BigInteger L = BigInteger.ONE.shiftLeft(252).add(new BigInteger("27742317777372353535851937790883648493"));
     static final BigInteger D = BigInteger.valueOf(-121665).multiply(BigInteger.valueOf(121666).modInverse(P)).mod(P);
@@ -64,9 +67,9 @@ final class CuzdanXmr {
     }
     static final class Keys { byte[] spend, view, pubSpend, pubView; String address;
         void wipe() { GizliCrypto.wipe(spend); GizliCrypto.wipe(view); } }
-    /** BIP39 tohumundan (64 bayt) stagenet anahtarları + birincil adres. */
+    /** BIP39 tohumundan (64 bayt) ana ağ anahtarları + birincil adres. */
     static Keys keys(byte[] seed64, int prefix) {
-        if (prefix != STAGENET && prefix != TESTNET) throw new IllegalArgumentException("Bu sürüm yalnız stagenet/testnet");
+        if (prefix != MAINNET) throw new IllegalArgumentException("Yalnız Monero ana ağı");
         CuzdanKripto.Node n = CuzdanKripto.derive(seed64, PATH);
         Keys k = new Keys();
         byte[] h = CuzdanKripto.keccak256(n.key); n.wipe();
@@ -114,7 +117,7 @@ final class CuzdanXmr {
             if (new File(file.getAbsolutePath() + ".keys").exists()) w = m.openWallet(file.getAbsolutePath(), walletPass);
             else w = m.createWalletWithKeys(file, walletPass, "English", restoreHeight, k.address, GizliCrypto.hex(k.view), GizliCrypto.hex(k.spend));
             if (!w.getStatus().isOk()) { String e = w.getStatus().getErrorString(); try { w.close(); } catch (Throwable ignored) {} throw new IllegalStateException("Monero cüzdanı açılamadı: " + e); }
-            if (w.nettype() != com.m2049r.xmrwallet.model.NetworkType.NetworkType_Stagenet.getValue()) { w.close(); throw new IllegalStateException("Ağ stagenet değil"); }
+            if (w.nettype() != com.m2049r.xmrwallet.model.NetworkType.NetworkType_Mainnet.getValue()) { w.close(); throw new IllegalStateException("Ağ Monero ana ağı değil"); }
             address = w.getAddress();
             if (!address.equals(k.address)) { w.close(); throw new IllegalStateException("Monero adresi tohumla uyuşmuyor"); }
             w.store("");
@@ -146,9 +149,9 @@ final class CuzdanXmr {
         synchronized long unlocked() { return w.getUnlockedBalanceAll(); }
         synchronized long height() { return w.getBlockChainHeight(); }
         synchronized Pending prepare(String dest, long amount) {
-            CuzdanAdres.Sonuc s = CuzdanAdres.check(CuzdanAdres.Coin.XMR, dest, "stagenet");
+            CuzdanAdres.Sonuc s = CuzdanAdres.check(CuzdanAdres.Coin.XMR, dest);
             if (!s.ok) throw new IllegalArgumentException(s.hata);
-            if (!com.m2049r.xmrwallet.model.Wallet.isAddressValid(dest, com.m2049r.xmrwallet.model.NetworkType.NetworkType_Stagenet.getValue())) throw new IllegalArgumentException("wallet2 adresi reddetti");
+            if (!com.m2049r.xmrwallet.model.Wallet.isAddressValid(dest, com.m2049r.xmrwallet.model.NetworkType.NetworkType_Mainnet.getValue())) throw new IllegalArgumentException("wallet2 adresi reddetti");
             if (amount <= 0) throw new IllegalArgumentException("Tutar");
             com.m2049r.xmrwallet.model.PendingTransaction pt = w.createTransaction(new com.m2049r.xmrwallet.data.TxData(dest, amount, w.getDefaultMixin(), com.m2049r.xmrwallet.model.PendingTransaction.Priority.Priority_Default));
             if (pt.getStatus() != com.m2049r.xmrwallet.model.PendingTransaction.Status.Status_Ok) { String e = pt.getErrorString(); w.disposePendingTransaction(); throw new IllegalStateException(e); }

@@ -16,14 +16,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * v1.7.0 Ethereum (yalnız ETH aktarımı, yalnız test zincirleri). Saf: RLP, EIP-1559 (tip 2) işlem imzası (RFC 6979, düşük-s),
+ * v1.8.1 Ethereum — YALNIZ L1 ANA AĞ (chainId 1; t114u: L2 yok). Yalnız yerel ETH aktarımı. Saf: RLP, EIP-1559 (tip 2) işlem imzası (RFC 6979, düşük-s),
  * JSON-RPC istek/yanıt ayrıştırma (katı onaltılık nicelik). Ağ: {@link CuzdanAg} (Tor).
  */
 final class CuzdanEth {
     private CuzdanEth() {}
-    static final long SEPOLIA = 11155111L, ANVIL = 31337L;
+    /** Ethereum L1 ana ağı. İmza chainId'ye bağlıdır (EIP-155/1559): başka zincirde yeniden oynatılamaz. */
+    static final long MAINNET = 1L;
     static final String PATH = "m/44'/60'/0'/0/0";
-    static boolean allowedChain(long id) { return id == SEPOLIA || id == ANVIL; }  // ana ağ (1) ve diğerleri reddedilir
+    /** İşlem başına ücret oranı tavanı (500 gwei) — akıl dışı RPC yanıtına karşı. */
+    static final BigInteger MAX_FEE_PER_GAS = BigInteger.valueOf(500_000_000_000L);
+    static boolean allowedChain(long id) { return id == MAINNET; }  // L2'ler ve test zincirleri reddedilir
 
     // ---------- RLP ----------
     static byte[] rlp(Object o) {
@@ -42,10 +45,12 @@ final class CuzdanEth {
     static final class Tx { long chainId; BigInteger nonce, tip, maxFee, gas, value; String to; }
     static final class Signed { String raw, hash; }
     static Signed sign(Tx t, byte[] priv) {
-        if (!allowedChain(t.chainId)) throw new IllegalArgumentException("Bu sürüm yalnız Sepolia (test) zincirine gönderir.");
+        if (!allowedChain(t.chainId)) throw new IllegalArgumentException("Yalnız Ethereum ana ağı (chainId 1) desteklenir.");
         if (!CuzdanAdres.eth(t.to).ok) throw new IllegalArgumentException("Hedef adres geçersiz.");
         if (t.gas.compareTo(BigInteger.valueOf(21000)) < 0 || t.gas.compareTo(BigInteger.valueOf(100000)) > 0) throw new IllegalArgumentException("gas sınırı akıl dışı");
-        if (t.maxFee.compareTo(t.tip) < 0) throw new IllegalArgumentException("ücret");
+        if (t.maxFee.compareTo(t.tip) < 0 || t.tip.signum() < 0) throw new IllegalArgumentException("ücret");
+        if (t.maxFee.compareTo(MAX_FEE_PER_GAS) > 0) throw new IllegalArgumentException("Ücret oranı akıl dışı (> 500 gwei).");
+        if (t.value == null || t.value.signum() <= 0) throw new IllegalArgumentException("Tutar");
         byte[] to = GizliCrypto.unhex(t.to.substring(2).toLowerCase(java.util.Locale.ROOT));
         Object[] f = {BigInteger.valueOf(t.chainId), t.nonce, t.tip, t.maxFee, t.gas, to, t.value, new byte[0], new Object[0]};
         byte[] h = CuzdanKripto.keccak256(GizliCrypto.cat(new byte[]{2}, rlp(f)));
@@ -96,6 +101,16 @@ final class CuzdanEth {
         BigInteger balance(String a) throws java.io.IOException { return qty(call("eth_getBalance", new JSONArray().put(a).put("latest"))); }
         BigInteger nonce(String a) throws java.io.IOException { return qty(call("eth_getTransactionCount", new JSONArray().put(a).put("pending"))); }
         BigInteger gasPrice() throws java.io.IOException { return qty(call("eth_gasPrice", new JSONArray())); }
+        /** Son bloğun taban ücreti (EIP-1559). */
+        BigInteger baseFee() throws java.io.IOException {
+            Object r = call("eth_getBlockByNumber", new JSONArray().put("latest").put(false));
+            if (!(r instanceof JSONObject)) throw new CuzdanAg.Hata("blok biçimi"); return qty(((JSONObject) r).opt("baseFeePerGas"));
+        }
+        /** Yerel ETH aktarımı için gaz kestirimi (salt okunur). Sözleşme alıcıları 21000'den fazla isteyebilir; üst sınır sign() içinde 100000. */
+        BigInteger estimateGas(String from, String to, BigInteger value) throws java.io.IOException {
+            JSONObject o; try { o = new JSONObject().put("from", from).put("to", to).put("value", "0x" + value.toString(16)); } catch (Exception e) { throw new CuzdanAg.Hata("istek"); }
+            return qty(call("eth_estimateGas", new JSONArray().put(o)));
+        }
         BigInteger tip() throws java.io.IOException { try { return qty(call("eth_maxPriorityFeePerGas", new JSONArray())); } catch (CuzdanAg.Hata e) { return BigInteger.valueOf(1_000_000_000L); } }
         String send(String raw) throws java.io.IOException { return hash32(call("eth_sendRawTransaction", new JSONArray().put(raw))); }
         BigInteger blockNumber() throws java.io.IOException { return qty(call("eth_blockNumber", new JSONArray())); }

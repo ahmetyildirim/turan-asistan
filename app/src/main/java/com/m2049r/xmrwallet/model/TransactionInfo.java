@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Turan Asistan 1.7.0: monerujo v4.1.7 kaynağından (Apache-2.0) uyarlandı — yalnız günlük (Timber) çağrıları boş deyime çevrildi ve ağ stagenet'e sabitlendi.
+// Turan Asistan 1.7.0: monerujo v4.1.7 kaynağından (Apache-2.0) uyarlandı — yalnız günlük (Timber) çağrıları boş deyime çevrildi ve ağ 1.7.0'da stagenet'e, 1.8.1'de ANA AĞA sabitlendi.
 // JNI imzaları libmonerujo.so ile birebir aynı tutulmalıdır.
 package com.m2049r.xmrwallet.model;
 

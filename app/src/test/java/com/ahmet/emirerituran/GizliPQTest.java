@@ -127,8 +127,8 @@ public class GizliPQTest {
         byte[] a = GizliCrypto.newSeed(), b = GizliCrypto.newSeed(); byte[] pa = GizliCrypto.edPublic(a);
         String from = GizliCrypto.idOf(pa), to = GizliCrypto.idOf(GizliCrypto.edPublic(b));
         installPins(); PINS.put(GizliCrypto.hex(pa), new byte[][]{GizliPQ.dsaPub(a), GizliPQ.kemPub(a)});
-        CuzdanMesaj.Nets n = new CuzdanMesaj.Nets("stagenet", "testnet", 11155111L);
-        JSONObject req = CuzdanMesaj.req(a, to, "ETH", "11155111", "1000000000000000", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "kira", 5);
+        CuzdanMesaj.Nets n = CuzdanMesaj.MAIN;
+        JSONObject req = CuzdanMesaj.req(a, to, "ETH", "1", "1000000000000000", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "kira", 5);
         assertTrue(req.has("pqsig"));
         assertNull(CuzdanMesaj.verifyReq(req, pa, to, n));
         req.remove("pqsig");

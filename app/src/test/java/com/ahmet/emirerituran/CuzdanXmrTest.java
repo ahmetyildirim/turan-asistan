@@ -8,7 +8,7 @@ import org.junit.Test;
 import java.security.MessageDigest;
 import java.util.Arrays;
 
-/** v1.7.0 XMR saf kısım: ed25519 taban çarpımı (BouncyCastle ile çapraz), sc_reduce32, adres kodlama, ağ ve düğüm kısıtları. */
+/** v1.7.0/v1.8.1 (yalnız ana ağ) XMR saf kısım: ed25519 taban çarpımı (BouncyCastle ile çapraz), sc_reduce32, adres kodlama, ağ ve düğüm kısıtları. */
 public class CuzdanXmrTest {
     @Test public void edCarpimBouncyCastleIleAyni() throws Exception {
         for (int i = 0; i < 6; i++) {
@@ -25,18 +25,21 @@ public class CuzdanXmrTest {
     }
     @Test public void anahtarVeAdres() {
         byte[] seed = CuzdanKripto.seed(CuzdanCekirdekTest.ABANDON, "");
-        CuzdanXmr.Keys k = CuzdanXmr.keys(seed, CuzdanXmr.STAGENET), k2 = CuzdanXmr.keys(seed, CuzdanXmr.STAGENET);
-        assertEquals("belirleyici", k.address, k2.address); assertEquals(95, k.address.length()); assertTrue(k.address.startsWith("5"));
-        assertEquals("standard", CuzdanAdres.check(CuzdanAdres.Coin.XMR, k.address, "stagenet").tur);
+        CuzdanXmr.Keys k = CuzdanXmr.keys(seed, CuzdanXmr.MAINNET), k2 = CuzdanXmr.keys(seed, CuzdanXmr.MAINNET);
+        assertEquals("belirleyici", k.address, k2.address); assertEquals(95, k.address.length()); assertTrue(k.address.startsWith("4"));
+        // v1.8.1: Python'da bağımsız hesaplanmış ana ağ vektörü (/workspace/tur181-evidence/vektorler.py)
+        assertEquals("49vDbkSo7eve3J41sBdjvjaBUyz8qHohsQcGtRf63qEUTMBvmA45fpp5pSacMdSg7A3b71RejLzB8EkGbfjp5PELVF2N4Zn", k.address);
+        assertEquals("standard", CuzdanAdres.check(CuzdanAdres.Coin.XMR, k.address).tur);
         assertArrayEquals("görüntüleme = H(harcama) → wallet2 deterministik", CuzdanXmr.scReduce32(CuzdanKripto.keccak256(k.spend)), k.view);
-        assertTrue(CuzdanAdres.check(CuzdanAdres.Coin.XMR, CuzdanXmr.encodeAddress(18, k.pubSpend, k.pubView), "stagenet").hata.contains("ANA AĞ"));
-        try { CuzdanXmr.keys(seed, 18); fail("ana ağ"); } catch (IllegalArgumentException ok) {}
+        assertEquals("stagenet kodlaması reddedilir", CuzdanAdres.TEST_NET, CuzdanAdres.check(CuzdanAdres.Coin.XMR, CuzdanXmr.encodeAddress(24, k.pubSpend, k.pubView)).hata);
+        for (int net : new int[]{24, 53, 36, 0}) try { CuzdanXmr.keys(seed, net); fail("test ağı " + net); } catch (IllegalArgumentException ok) {}
+        assertTrue("geri yükleme yüksekliği ana ağda makul", CuzdanXmr.RESTORE_HEIGHT >= 3_700_000L && CuzdanXmr.RESTORE_HEIGHT <= 3_822_158L);
         k.wipe(); assertArrayEquals(new byte[32], k.spend);
     }
     @Test public void dugumKurali() {
-        assertNull(CuzdanXmr.nodeError("abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion:38081"));
-        assertNull(CuzdanXmr.nodeError("127.0.0.1:38081"));
-        for (String b : new String[]{"node.example.org:38081", "1.2.3.4:38081", "x.onion", "x.onion:0", "x.onion:99999", "X.onion:1", "x.onion:1\n", null, "http://x.onion:1"})
+        assertNull(CuzdanXmr.nodeError("abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion:18081"));
+        assertNull(CuzdanXmr.nodeError("127.0.0.1:18081"));
+        for (String b : new String[]{"node.example.org:18081", "1.2.3.4:18081", "x.onion", "x.onion:0", "x.onion:99999", "X.onion:1", "x.onion:1\n", null, "http://x.onion:1"})
             assertNotNull(String.valueOf(b), CuzdanXmr.nodeError(b));
     }
 }

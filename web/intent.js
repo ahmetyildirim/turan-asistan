@@ -297,7 +297,7 @@
     // v1.6.0 "geri çek": son kuyruktaki Gizli Hat mesajını geri çeker (içerik okunmaz)
     if (new RegExp('^(?:turan\\s*,?\\s*)?(?:son\\s+)?(?:mesaj[ıi]?\\s+)?geri\\s*çek(?:\\s+son\\s+mesaj[ıi]?)?' + KEND).test(l)) return R('geri_cek', null, 1);
     if (!/gizli/.test(l) && new RegExp('(?:^|[^a-zçğıöşü])hat(?:t?[ıi])?\\s+aç' + KEND).test(l)) return R('hat_ac', null, 1);
-    // v1.7.0 gizli cüzdan (TEST AĞI): yalnız yerel; bakiye asla sesle okunmaz, yalnız kilitli ekran açılır
+    // v1.7.0 gizli cüzdan (v1.8.1 ANA AĞLAR, gerçek para): yalnız yerel; bakiye asla sesle okunmaz, yalnız kilitli ekran açılır
     if (/c[üu]zdan|bakiye/.test(l)) return R('cuzdan_open', null, 1);
     // Gizli Hat: hiçbir zaman bulut/çözümleme yok; yalnızca ekranı aç (mesaj içeriği sesle alınmaz)
     if (/gizli\s*hat/.test(l) || /\bonion\b|\.onion|0x[0-9a-f]{20,}/.test(l)) return R('gizli_open', null, 1);
@@ -434,7 +434,7 @@
     },
     hatAc: function (wasBlack, lvName) { return wasBlack ? 'Emredersiniz komutanım. Hat açılıyor, ' + lvName + ' seviyede. Normal için “karartma normal” deyin. Arz ederim.' : 'Emredersiniz komutanım. Hat açılıyor. Arz ederim.'; },
     gizli: 'Emredersiniz komutanım. Gizli Hat açılıyor; Gizli Hat yazışmaları sesle ya da bulutla işlenmez.',
-    cuzdan: 'Emredersiniz komutanım. Gizli cüzdan açılıyor. Bu sürüm yalnız test ağında çalışır; bakiye güvenlik gereği sesle okunmaz, kilidi açınca ekranda görünür. Arz ederim.'
+    cuzdan: 'Emredersiniz komutanım. Gizli cüzdan açılıyor. Cüzdan ana ağlarda gerçek parayla çalışır; bakiye güvenlik gereği sesle okunmaz, kilidi açınca ekranda görünür. Arz ederim.'
   };
 
   // ---------- v1.5.6 küçük sohbet (kural tabanlı, sıfır boyut, çevrimdışı) ----------

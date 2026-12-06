@@ -11,13 +11,14 @@ android {
         applicationId "com.ahmet.emirerituran"
         minSdk 24
         targetSdk 34
-        versionCode((project.findProperty('vc') ?: '19') as int)
-        versionName((project.findProperty('vn') ?: '1.8.0') as String)
+        versionCode((project.findProperty('vc') ?: '20') as int)
+        versionName((project.findProperty('vn') ?: '1.8.1') as String)
         // Telefon sürümü: ARM; emülatör testi için -Pemu ile x86_64
         // Güncelleme bildirimi (Drive'daki turan-guncelleme.json; kimliği sabit). -PupdateUrl=… ile test için değiştirilebilir.
         // Gizli Hat ekranında FLAG_SECURE (ekran görüntüsü engeli). Yalnız emülatör testinde -PgzTestShots ile kapatılır.
-        // v1.7.0 cüzdan: ANA AĞ KAPALI (Ahmet ayrıca onaylayacak). release.sh bunu ve WALLET_TEST_SOCKS=0'ı doğrular.
-        buildConfigField 'boolean', 'WALLET_MAINNET', 'false'
+        // v1.8.1 cüzdan: ANA AĞ AÇIK (Ahmet onayı t111u, 6 Ara 2026; t114u: her coin yalnız kendi ana ağında). Test ağları kaldırıldı.
+        // release.sh WALLET_MAINNET=true ve WALLET_TEST_SOCKS=0'ı doğrular.
+        buildConfigField 'boolean', 'WALLET_MAINNET', 'true'
         // Yalnız -Pemu -PwalletTestSocks=N ile: emülatörde yerel regtest için Tor yerine 127.0.0.1:N (adb reverse) SOCKS. Sürüm derlemesinde 0.
         buildConfigField 'int', 'WALLET_TEST_SOCKS', (project.hasProperty('emu') && project.hasProperty('walletTestSocks')) ? project.property('walletTestSocks').toString() : '0'
         buildConfigField 'boolean', 'GZ_SECURE', project.hasProperty('gzTestShots') ? 'false' : 'true'
@@ -104,7 +105,7 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib'
     implementation 'com.alphacephei:vosk-android:0.3.75'
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
-    // v1.7.0 gizli cüzdan (YALNIZ TESTNET): Bitcoin = BDK Android 3.1.1 (JVM testleri bdk-jvm 3.1.1 ile aynı API) (Electrum, Tor SOCKS5 üzerinden). JNA zaten yukarıda (5.18.1).
+    // v1.8.1 gizli cüzdan (YALNIZ ANA AĞ): Bitcoin = BDK Android 3.1.1 (JVM testleri bdk-jvm 3.1.1 ile aynı API) (Electrum, Tor SOCKS5 üzerinden). JNA zaten yukarıda (5.18.1).
     implementation('org.bitcoindevkit:bdk-android:3.1.1') { exclude group: 'net.java.dev.jna'; exclude group: 'androidx.appcompat' }
     // v1.7.0 Monero: monerujo v4.1.7 JNI model sınıfları lombok kullanır (yalnız derleme zamanı)
     compileOnly 'org.projectlombok:lombok:1.18.34'

@@ -44,7 +44,7 @@ grep -q "?: '$VC') as int" app/build.gradle && grep -q "?: '$V') as String" app/
 tools/sync-web.sh
 tools/fetch-llama-cpp.sh
 G="./gradlew --no-daemon -q -Pvn=$V -Pvc=$VC"
-# v1.7.0: cüzdan YALNIZ TEST AĞI — ana ağ ve emülatör test SOCKS'u sürüm derlemesinde kapalı olmalı
+# v1.7.0/v1.8.1: cüzdan bayrakları gradle.properties ile değiştirilemez (ana ağ build.gradle'da sabit; test SOCKS kapalı)
 grep -qsE '^[^#]*walletTestSocks|^[^#]*walletMainnet' gradle.properties ~/.gradle/gradle.properties && { echo "HATA: gradle.properties cüzdan test/mainnet bayrağı içeriyor"; exit 1; }
 # v1.8.0: BouncyCastle tek sürüm (1.87) olmalı — eski 1.72 geri gelirse ML-KEM/ML-DSA yok
 BCD=$(./gradlew -q app:dependencies --configuration releaseRuntimeClasspath 2>/dev/null | grep -oE "org.bouncycastle:[a-z0-9-]+:[0-9.]+( -> [0-9.]+)?" || true)
@@ -53,7 +53,10 @@ grep -vE "1\.87$" <<<"$BCD" | grep -v " -> 1.87" | grep -q . && { echo "HATA: Bo
 # v1.8.0: manifest imza anahtarları depoda olamaz
 git ls-files | grep -E "turan-keys|manifest-.*\.key$" && { echo "HATA: imza anahtarı depoda"; exit 1; }
 walletcheck() { local B=app/build/generated/source/buildConfig/release/com/ahmet/emirerituran/BuildConfig.java
-  grep -q 'WALLET_MAINNET = false;' "$B" && grep -q 'WALLET_TEST_SOCKS = 0;' "$B" || { echo "HATA: BuildConfig cüzdan bayrakları güvensiz"; grep WALLET "$B"; exit 1; }; }
+  # v1.8.1: ANA AĞ AÇIK (Ahmet onayı t111u) — emülatör test SOCKS'u yine KAPALI olmalı; kaynakta test ağı sabiti kalmamalı
+  grep -q 'WALLET_MAINNET = true;' "$B" && grep -q 'WALLET_TEST_SOCKS = 0;' "$B" || { echo "HATA: BuildConfig cüzdan bayrakları beklenmedik"; grep WALLET "$B"; exit 1; }
+  grep -q 'static final boolean MAINNET = true;' app/src/main/java/com/ahmet/emirerituran/CuzdanAdres.java || { echo "HATA: CuzdanAdres.MAINNET true değil"; exit 1; }
+  grep -rnE 'NetworkType_Stagenet|NetworkType_Testnet|Network\.(TESTNET|SIGNET|REGTEST)|11155111|42161|chainId 196' app/src/main/java/com/ahmet app/src/main/kotlin && { echo "HATA: kaynakta test ağı/L2 izi"; exit 1; } || true; }
 $G assembleRelease;                walletcheck; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V.apk"
 $G assembleRelease -Parm64 -Pslim; walletcheck; cp app/build/outputs/apk/release/app-release.apk "$OUT/turan-asistan-$V-arm64.apk"
 for f in "$OUT/turan-asistan-$V.apk" "$OUT/turan-asistan-$V-arm64.apk"; do
@@ -77,7 +80,7 @@ need = [b"Lcom/k2fsa/sherpa/onnx/OfflineTtsModelConfig;", b"Lcom/k2fsa/sherpa/on
         b"courierExport", b"courierImport", b"aigSend", b"aigSave", b"aigStatus", b"kapiInvite", b"kapiJoin", b"kapiDoor", b"kapiSet", b"kapiStatus",
         b"yakinSet", b"yakinStatus", b"devirNew", b"devirOld", b"devirDecide",
         # v1.7.0: gizli cüzdan (köprü adları, BDK/JNA, monerujo JNI modeli)
-        b"Lcom/ahmet/emirerituran/CuzdanServis;", b"Lcom/ahmet/emirerituran/CuzdanXmr;", b"Lcom/ahmet/emirerituran/CuzdanEth;", b"Lcom/ahmet/emirerituran/GizliActivity$Cuzdan;",
+        b"Lcom/ahmet/emirerituran/CuzdanServis;", b"Lcom/ahmet/emirerituran/CuzdanXmr;", b"Lcom/ahmet/emirerituran/CuzdanEth;", b"Lcom/ahmet/emirerituran/CuzdanSol;", b"Lorg/bouncycastle/math/ec/rfc8032/Ed25519;", b"Lcom/ahmet/emirerituran/GizliActivity$Cuzdan;",
         b"Lorg/bitcoindevkit/", b"Lcom/m2049r/xmrwallet/model/Wallet;", b"Lcom/m2049r/xmrwallet/model/WalletManager;", b"createWalletFromKeysJ",
         # v1.8.0 hibrit PQ (BouncyCastle 1.87): ML-KEM-768, ML-DSA-65, SLH-DSA (manifest), Argon2id + uygulama sınıfları
         b"Lorg/bouncycastle/crypto/kems/MLKEMGenerator;", b"Lorg/bouncycastle/crypto/kems/MLKEMExtractor;", b"Lorg/bouncycastle/crypto/signers/MLDSASigner;",

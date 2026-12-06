@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-// Turan Asistan 1.7.0: monerujo v4.1.7 kaynağından (Apache-2.0) uyarlandı — yalnız günlük (Timber) çağrıları boş deyime çevrildi ve ağ stagenet'e sabitlendi.
+// Turan Asistan 1.7.0: monerujo v4.1.7 kaynağından (Apache-2.0) uyarlandı — yalnız günlük (Timber) çağrıları boş deyime çevrildi ve ağ 1.7.0'da stagenet'e, 1.8.1'de ANA AĞA sabitlendi.
 // JNI imzaları libmonerujo.so ile birebir aynı tutulmalıdır.
 package com.m2049r.xmrwallet.model;
 
@@ -248,7 +248,7 @@ public class WalletManager {
 //TODO virtual bool checkPayment(const std::string &address, const std::string &txid, const std::string &txkey, const std::string &daemon_address, uint64_t &received, uint64_t &height, std::string &error) const = 0;
 
     private String daemonAddress = null;
-    private final NetworkType networkType = NetworkType.NetworkType_Stagenet /* Turan 1.7.0: yalnız stagenet */;
+    private final NetworkType networkType = NetworkType.NetworkType_Mainnet /* Turan 1.8.1: yalnız ana ağ (t111u) */;
 
     public NetworkType getNetworkType() {
         return networkType;

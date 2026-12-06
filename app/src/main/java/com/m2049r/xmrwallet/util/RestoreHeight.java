@@ -3,6 +3,6 @@ package com.m2049r.xmrwallet.util;
 public class RestoreHeight {
     private static final RestoreHeight I = new RestoreHeight();
     public static RestoreHeight getInstance() { return I; }
-    /** Turan: tarih tabanlı kestirim yok; 0 = baştan tara (stagenet/yerel test için yeterli). */
-    public long getHeight(java.util.Date date) { return 0; }
+    /** Turan 1.8.1: tarih tabanlı kestirim yok; ana ağ tabanı CuzdanXmr.RESTORE_HEIGHT (Turan cüzdanları bu yükseklikten açılır). */
+    public long getHeight(java.util.Date date) { return 3_800_000L; } // = CuzdanXmr.RESTORE_HEIGHT
 }

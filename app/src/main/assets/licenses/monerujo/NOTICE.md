@@ -3,7 +3,7 @@
 - Kaynak: https://github.com/m2049r/xmrwallet etiketi v4.1.7
 - İkili: resmi sürüm varlığı `monerujo-4x1x7_universal.apk` (30084252 bayt, sha256 0b31ad7f0b1f677daa6dfeff95730241222467c33c4465469c7a0d820beb260a) içinden çıkarılan `lib/<abi>/libmonerujo.so` ve `libc++_shared.so`.
 - Lisans: monerujo Apache License 2.0 (LICENSE). İçerdiği Monero (wallet2) BSD-3-Clause; libc++ (LLVM) Apache-2.0 WITH LLVM-exception; Boost BSL-1.0; OpenSSL/libsodium kendi izin verici lisansları.
-- Turan Asistan'ın Java model sınıflarındaki değişiklikler: Timber günlük çağrıları boş deyime çevrildi, ağ stagenet'e sabitlendi; data/util/ledger/service altında JNI_OnLoad için asgari yer tutucular eklendi.
+- Turan Asistan'ın Java model sınıflarındaki değişiklikler: Timber günlük çağrıları boş deyime çevrildi, ağ 1.7.0'da stagenet'e, 1.8.1'de ANA AĞA sabitlendi; data/util/ledger/service altında JNI_OnLoad için asgari yer tutucular eklendi.
 
 | Dosya | sha256 |
 |---|---|
