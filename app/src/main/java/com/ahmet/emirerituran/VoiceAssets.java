@@ -120,7 +120,8 @@ final class VoiceAssets {
         f.delete();
     }
     private static String read(File f) {
-        try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim(); }
+        // v1.8.0 D-5: java.nio.file API 26 ister, minSdk 24 → akışla oku
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[4096]; int n; while ((n = in.read(b)) > 0) o.write(b, 0, n); return new String(o.toByteArray(), java.nio.charset.StandardCharsets.UTF_8).trim(); }
         catch (Exception e) { return ""; }
     }
     private static void write(File f, String s) throws Exception {

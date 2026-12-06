@@ -3,9 +3,13 @@
     <cloud-backup>
         <exclude domain="root" path="app_TorService/" />
         <exclude domain="sharedpref" path="gizli.xml" />
+        <!-- v1.8.0 O-3: eski sürüm cüzdan konumu (yeni konum no_backup) -->
+        <exclude domain="file" path="cuzdan/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="app_TorService/" />
         <exclude domain="sharedpref" path="gizli.xml" />
+        <!-- v1.8.0 O-3: eski sürüm cüzdan konumu (yeni konum no_backup) -->
+        <exclude domain="file" path="cuzdan/" />
     </device-transfer>
 </data-extraction-rules>

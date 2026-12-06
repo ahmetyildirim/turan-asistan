@@ -175,7 +175,7 @@ final class CuzdanServis {
     synchronized JSONObject wipe(String confirm) {
         if (!"SİL".equals(confirm) && !"SIL".equalsIgnoreCase(confirm)) return j("ok", false, "error", "Onay için SİL yazın.");
         lock(); for (String m : new String[]{M_BOX, M_BIO, M_ST, M_DEV}) st().metaDel(m);
-        File d = new File(ctx.getFilesDir(), "cuzdan"); File[] fs = d.listFiles(); if (fs != null) for (File f : fs) GizliStore.secureDelete(f);
+        for (File d : new File[]{walletDir(), new File(ctx.getFilesDir(), "cuzdan")}) { File[] fs = d.listFiles(); if (fs != null) for (File f : fs) GizliStore.secureDelete(f); }
         try { KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); ks.deleteEntry(BIO_ALIAS); } catch (Exception ignored) {}
         return j("ok", true);
     }
@@ -223,7 +223,7 @@ final class CuzdanServis {
         if (xmr == null) {
             byte[] sd = seed(); CuzdanXmr.Keys k = CuzdanXmr.keys(sd, CuzdanXmr.STAGENET);
             String pass = GizliCrypto.hex(GizliCrypto.hkdf(sd, new byte[0], "GZXMR1|wallet-file".getBytes(), 32)); GizliCrypto.wipe(sd);
-            File d = new File(ctx.getFilesDir(), "cuzdan"); d.mkdirs();
+            File d = walletDir(); d.mkdirs();
             try { xmr = new CuzdanXmr.Wallet(new File(d, "xmr-stagenet"), pass, k, 0); } finally { k.wipe(); }
         }
         return xmr;
@@ -474,4 +474,15 @@ final class CuzdanServis {
         return "addr".equals(t) ? "💰 Alma adresleri (imzalı)" : "pay".equals(t) ? "💰 Ödeme kanıtı (imzalı)" : "req".equals(t) ? "💰 Ödeme isteği" : "💰 Cüzdan";
     }
     int confs(String txid) { JSONObject c = state().optJSONObject("confs"); return c == null ? -1 : c.optInt(txid, -1); }
+    /**
+     * v1.8.0 denetim O-3: Monero wallet2 dosyaları yedeklenmeyen klasörde (no_backup). 1.7.0'da getFilesDir()/cuzdan altındaydı ve
+     * Android bulut yedeğine/cihaz aktarımına girebiliyordu (şifreli, ama bir Monero cüzdanının varlığı bile üst sınıf tehditte bilgidir).
+     * Eski konumdaki dosyalar ilk kullanımda taşınır.
+     */
+    File walletDir() {
+        File nd = new File(ctx.getNoBackupFilesDir(), "cuzdan"), od = new File(ctx.getFilesDir(), "cuzdan");
+        File[] old = od.listFiles();
+        if (old != null && old.length > 0) { nd.mkdirs(); for (File f : old) { File t = new File(nd, f.getName()); if (!f.renameTo(t)) GizliStore.secureDelete(f); } od.delete(); }
+        return nd;
+    }
 }

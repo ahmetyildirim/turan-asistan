@@ -86,7 +86,7 @@ public class GizliActivity extends Activity {
         };
         setContentView(web);
         WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true); s.setDomStorageEnabled(false); s.setAllowFileAccess(true);
+        s.setJavaScriptEnabled(true); s.setDomStorageEnabled(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false); // v1.8.0 D-1: android_asset erişimi bunlardan bağımsız; uygulama dosyalarına file:// erişimi kapalı
         s.setSaveFormData(false); s.setCacheMode(WebSettings.LOAD_NO_CACHE); s.setBlockNetworkLoads(true);
         // Yalnız emülatör test derlemesinde (-PgzTestShots → GZ_SECURE=false) uzaktan WebView hata ayıklama; sürüm derlemesinde asla açılmaz
         if (!BuildConfig.GZ_SECURE) WebView.setWebContentsDebuggingEnabled(true);
@@ -524,7 +524,10 @@ public class GizliActivity extends Activity {
             });
         }
         @JavascriptInterface public void copyText(String t) {
-            ui.post(() -> { ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE); cm.setPrimaryClip(ClipData.newPlainText("Gizli Hat", t)); ui.postDelayed(() -> clearClip(t), 60000); });
+            if (!allowed()) return; // v1.8.0 D-2: kilitliyken kopyalama yok; içerik "hassas" işaretli (Android 13 pano önizlemesi/klavye geçmişi gizler)
+            ui.post(() -> { ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE); ClipData cd = ClipData.newPlainText("Gizli Hat", t);
+                if (Build.VERSION.SDK_INT >= 24) { PersistableBundle ex = new PersistableBundle(); ex.putBoolean("android.content.extra.IS_SENSITIVE", true); cd.getDescription().setExtras(ex); }
+                cm.setPrimaryClip(cd); ui.postDelayed(() -> clearClip(t), 30000); });
         }
         @JavascriptInterface public String clipboard() {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);

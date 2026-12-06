@@ -250,7 +250,8 @@ public class MainActivity extends Activity {
                         .setTitle("Turan Asistan").setSubtitle("Komutanım, kilidi açmak için doğrulayın");
                 if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
                         | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-                else b.setDeviceCredentialAllowed(true);
+                else if (Build.VERSION.SDK_INT >= 29) b.setDeviceCredentialAllowed(true);
+                else b.setNegativeButton("Vazgeç", getMainExecutor(), (d, w) -> { authBusy = false; promptHeld = true; }); // v1.8.0 D-4: API 28'de setDeviceCredentialAllowed yok (lint NewApi)
                 b.build().authenticate(new android.os.CancellationSignal(), getMainExecutor(), new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r) { unlockNow(); }
                     // Vazgeçildiyse istem tekrar tekrar açılmaz; kilit ekranındaki "Kilidi aç" düğmesi bekler
