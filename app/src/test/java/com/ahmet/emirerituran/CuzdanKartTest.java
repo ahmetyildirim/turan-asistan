@@ -25,4 +25,9 @@ public class CuzdanKartTest {
         assertNull(CuzdanAg.urlError("http://abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion:8545/"));
         for (String b : new String[]{"http://rpc.example.org", "ftp://x.org", "https://user:pw@x.org/", "https://x y/", "javascript:alert(1)"}) assertNotNull(b, CuzdanAg.urlError(b));
     }
+    @Test public void pinBeklemesi() {
+        assertEquals(0, CuzdanServis.backoffMs(4)); assertEquals(30_000L, CuzdanServis.backoffMs(5)); assertEquals(60_000L, CuzdanServis.backoffMs(6));
+        assertEquals(3_600_000L, CuzdanServis.backoffMs(50));
+        assertTrue(CuzdanMesaj.okTxid("BTC", "ab".repeat(32))); assertFalse(CuzdanMesaj.okTxid("BTC", "zz")); assertFalse(CuzdanMesaj.okTxid("ETH", "ab".repeat(32)));
+    }
 }

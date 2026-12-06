@@ -141,18 +141,31 @@ final class CuzdanServis {
         pendingWords = null; JSONObject s = state(); try { s.put("backedUp", true); } catch (Exception ignored) {} save(s);
         return j("ok", true);
     }
+    /** Denetim O-1: yanlış PIN denemelerinde artan bekleme (5. denemeden sonra 30 sn × 2^n, en çok 1 saat). Sayaç şifreli metada. */
+    static long backoffMs(int fails) { return fails < 5 ? 0 : Math.min(3_600_000L, 30_000L << Math.min(7, fails - 5)); }
+    private String pinWait() {
+        JSONObject s = state(); long until = s.optLong("pinUntil", 0), now = System.currentTimeMillis();
+        return until > now ? "Çok fazla yanlış PIN. " + ((until - now + 999) / 1000) + " sn bekleyin." : null;
+    }
+    private void pinResult(boolean ok) {
+        JSONObject s = state();
+        try { int f = ok ? 0 : s.optInt("pinFails", 0) + 1; s.put("pinFails", f); s.put("pinUntil", ok ? 0 : System.currentTimeMillis() + backoffMs(f)); } catch (Exception ignored) {}
+        save(s);
+    }
     synchronized JSONObject unlock(String pin) {
         if (!exists()) return j("ok", false, "error", "Cüzdan yok.");
         String pe = pinError(pin); if (pe != null) return j("ok", false, "error", pe);
+        String w = pinWait(); if (w != null) return j("ok", false, "error", w);
         byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), pin, null);
+        pinResult(sec != null);
         if (sec == null) return j("ok", false, "error", "PIN yanlış.");
         mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch();
         return j("ok", true);
     }
     /** PIN'i yeniden doğrula (gönderim onayı). */
     synchronized boolean checkPin(String pin) {
-        if (pinError(pin) != null) return false;
-        byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), pin, null); boolean ok = sec != null; GizliCrypto.wipe(sec); return ok;
+        if (pinError(pin) != null || pinWait() != null) return false;
+        byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), pin, null); boolean ok = sec != null; GizliCrypto.wipe(sec); pinResult(ok); return ok;
     }
     synchronized JSONObject wipe(String confirm) {
         if (!"SİL".equals(confirm) && !"SIL".equalsIgnoreCase(confirm)) return j("ok", false, "error", "Onay için SİL yazın.");
@@ -344,6 +357,9 @@ final class CuzdanServis {
                         default: { String[] r = xmrWallet().commit(p.xmr); txid = r[0]; txKey = r[1]; }
                     }
                 }
+                // Denetim O-2: yerel kütüphane/RPC dönüşleri kanıta girmeden biçim denetimi
+                if (txid == null || !CuzdanMesaj.okTxid(p.coin, txid)) throw new IllegalStateException("Ağ geçersiz işlem kimliği döndürdü.");
+                if (txKey != null && !txKey.matches("[0-9a-f]{64,1024}")) txKey = null;
                 if (p.cid > 0 && net != null) sendProof(net, p, txid, txKey);
                 emit("sent", j("ok", true, "coin", p.coin, "txid", txid, "cid", p.cid));
             } catch (Throwable t) { emit("sent", j("ok", false, "error", msg(t))); }

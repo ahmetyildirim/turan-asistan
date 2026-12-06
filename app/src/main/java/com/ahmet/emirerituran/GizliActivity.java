@@ -631,6 +631,7 @@ public class GizliActivity extends Activity {
     private void panicNow() {
         GizliService.stop(this);
         GizliNet.reset();
+        try { cz().wipe("SİL"); } catch (Throwable ignored) {}   // v1.7.0: cüzdan dosyaları + Keystore biyometri anahtarı da
         GizliStore.wipeAll(this);
         unlocked = false;
         if (web != null) web.clearCache(true);
