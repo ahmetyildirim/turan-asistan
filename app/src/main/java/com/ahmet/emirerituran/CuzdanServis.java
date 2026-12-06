@@ -380,7 +380,9 @@ final class CuzdanServis {
                             BigInteger tip = cl.tip(); if (tip.compareTo(BigInteger.valueOf(5_000_000_000L)) > 0) tip = BigInteger.valueOf(5_000_000_000L); // en çok 5 gwei bahşiş
                             tx.tip = tip; tx.maxFee = cl.baseFee().multiply(BigInteger.valueOf(2)).add(tip);
                             if (tx.maxFee.compareTo(CuzdanEth.MAX_FEE_PER_GAS) > 0) throw new IllegalStateException("Ağ ücreti akıl dışı yüksek (> 500 gwei); daha sonra deneyin.");
-                            BigInteger gl = cl.estimateGas(me, t, amt); if (gl.compareTo(BigInteger.valueOf(21000)) < 0 || gl.compareTo(BigInteger.valueOf(100000)) > 0) throw new IllegalStateException("Gaz kestirimi akıl dışı (" + gl + "); alıcı karmaşık bir sözleşme olabilir.");
+                            BigInteger bal0 = cl.balance(me); if (bal0.compareTo(amt) < 0) throw new IllegalStateException("Bakiye yetersiz.");
+                            BigInteger gl; try { gl = cl.estimateGas(me, t, amt); } catch (CuzdanAg.Hata he) { throw new IllegalStateException("Gaz kestirilemedi (bakiye tutar + ücrete yetmiyor ya da alıcı sözleşmesi reddediyor): " + he.getMessage()); }
+                            if (gl.compareTo(BigInteger.valueOf(21000)) < 0 || gl.compareTo(BigInteger.valueOf(100000)) > 0) throw new IllegalStateException("Gaz kestirimi akıl dışı (" + gl + "); alıcı karmaşık bir sözleşme olabilir.");
                             tx.gas = gl.equals(BigInteger.valueOf(21000)) ? gl : gl.multiply(BigInteger.valueOf(12)).divide(BigInteger.TEN).min(BigInteger.valueOf(100000)); tx.value = amt; tx.to = t;
                             p.fee = tx.maxFee.multiply(tx.gas); p.txt = "gaz " + tx.gas + " × en çok " + new BigDecimal(tx.maxFee).movePointLeft(9).stripTrailingZeros().toPlainString() + " gwei (ETH ile ödenir)";
                             BigInteger bal = cl.balance(me); if (bal.compareTo(amt.add(p.fee)) < 0) throw new IllegalStateException("Bakiye yetersiz (tutar + en çok ücret).");
@@ -429,8 +431,12 @@ final class CuzdanServis {
                         case "SOL": {
                             byte[] k = solKey(); CuzdanSol.Signed sg; try { sg = CuzdanSol.sign(p.solMsg, k); } finally { GizliCrypto.wipe(k); }
                             CuzdanSol.Client cl = new CuzdanSol.Client(torPort(), settings().optString("solRpc")); cl.requireMainnet();
-                            txid = cl.send(sg.raw); if (!txid.equals(sg.sig)) throw new IllegalStateException("RPC farklı işlem imzası döndürdü.");
-                            JSONObject s = state(); JSONArray a = s.optJSONArray("solTx"); if (a == null) a = new JSONArray(); a.put(txid); while (a.length() > 50) a.remove(0); s.put("solTx", a); save(s);
+                            // A-1 (1.8.1 denetim): imza gönderimden ÖNCE kaydedilir — Tor zaman aşımı gibi belirsiz sonuçta işlem yine de zincire girebilir;
+                            // kullanıcı Geçmiş'te görür ve tekrar göndermeden önce uyarılır (SOL'de nonce yok → çift ödeme riski).
+                            JSONObject s = state(); JSONArray a = s.optJSONArray("solTx"); if (a == null) a = new JSONArray(); a.put(sg.sig); while (a.length() > 50) a.remove(0); s.put("solTx", a); save(s);
+                            try { txid = cl.send(sg.raw); }
+                            catch (java.io.IOException ue) { throw new IllegalStateException("Gönderim sonucu BELİRSİZ (" + msg(ue) + "). İşlem zincire girmiş olabilir: tekrar göndermeden önce 2 dakika bekleyip Geçmiş'i yenileyin."); }
+                            if (!txid.equals(sg.sig)) throw new IllegalStateException("RPC farklı işlem imzası döndürdü.");
                             break;
                         }
                         case "ETH": {
