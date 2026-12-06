@@ -165,7 +165,7 @@
     list.sort(function (a, b) { return (b.state === 'in') - (a.state === 'in') || b.last - a.last; });
     list.forEach(function (c) {
       var d = document.createElement('div'); d.className = 'ct';
-      var tag = c.state === 'in' ? '<span class="tag">Bağlantı isteği</span>' : c.state === 'out' ? '<span class="tag">Onay bekleniyor</span>' : (c.verified ? '<span class="tag" style="border-color:#7bd389;color:#7bd389">✔ doğrulandı</span>' : '');
+      var tag = c.state === 'in' ? '<span class="tag">Bağlantı isteği</span>' : c.state === 'out' ? '<span class="tag">Onay bekleniyor</span>' : (c.verified ? '<span class="tag" style="border-color:#7bd389;color:#7bd389">✔ doğrulandı</span>' : '') + (c.state === 'ok' && !c.pq ? '<span class="tag" style="border-color:#e0a040;color:#e0a040" title="Bu kişiyle henüz kuantum dirençli (hibrit) bağlantı kurulmadı ya da kişi eski sürümde">⚠ kuantum korumasız</span>' : '');
       d.innerHTML = '<div class="av' + (c.online ? ' on' : '') + '">' + esc(c.alias ? c.alias.slice(0, 2).toUpperCase() : String(c.short || c.name || '').replace(/^0x/i, '').slice(0, 2).toUpperCase()) + '</div>' +
         '<div class="mid"><div class="ell"><b>' + esc(c.name) + '</b>' + tag + '</div><div class="small muted ell">' + (c.ttl ? '⏱ ' : '') + esc(c.prev || c.short) + '</div></div>' +
         (c.unread ? '<span class="badge">' + c.unread + '</span>' : '<span class="small muted">' + (c.last ? hhmm(c.last) : '') + '</span>');
@@ -727,7 +727,9 @@
   function safety() {
     var c = S.contact;
     sheet('Güvenlik numarası', [
-      { html: '<p class="small">Bu numara sizin ve ' + esc(c.name) + ' kimliklerinden hesaplanır; iki telefonda da <b>aynı</b> görünmelidir. Yüz yüze ya da güvendiğiniz başka bir kanaldan karşılaştırın.</p><div class="safety mono">' + esc(c.safety) + '</div><p class="small muted">Kişinin kimliği:<br><span class="mono" style="word-break:break-all">' + esc(c.id) + '</span></p>' },
+      { html: '<p class="small">Bu numara sizin ve ' + esc(c.name) + ' kimliklerinden hesaplanır; iki telefonda da <b>aynı</b> görünmelidir. Yüz yüze ya da güvendiğiniz başka bir kanaldan karşılaştırın.</p><div class="safety mono">' + esc(c.safety) + '</div><p class="small muted">Kişinin kimliği:<br><span class="mono" style="word-break:break-all">' + esc(c.id) + '</span></p>' +
+        (c.pq ? '<p class="small">Kuantum anahtar parmak izleri (ML-DSA-65 + ML-KEM-768, SHA-384) — karşı telefonda tersi görünmeli:<br>Onun: <span class="mono">' + esc(c.pqfp) + '</span><br>Sizin: <span class="mono">' + esc(c.mypqfp) + '</span></p>'
+              : '<p class="small warnTxt">⚠ Kuantum korumasız: bu kişiyle henüz hibrit (kuantum dirençli) bağlantı kurulmadı ya da kişi eski sürümde. Kişiden Turan Asistan 1.8.0\'a güncellemesini isteyin.</p>') },
       { label: c.verified ? '✖ Doğrulama işaretini kaldır' : '✔ Karşılaştırdım, aynı — doğrulandı olarak işaretle', cls: c.verified ? '' : 'primary', fn: function () { G.contactAction(c.cid, 'verify', c.verified ? '0' : '1'); loadChat(true); } },
       { label: 'Kapat' }
     ]);

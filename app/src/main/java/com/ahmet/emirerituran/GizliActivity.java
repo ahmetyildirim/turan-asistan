@@ -248,7 +248,7 @@ public class GizliActivity extends Activity {
                 String prev = m == null ? "" : ("f".equals(m.kind) ? "📎 " + m.body.optString("name") : m.body.optString("text"));
                 if (prev.length() > 60) prev = prev.substring(0, 60) + "…";
                 a.put(GizliNet.j("cid", k.id, "name", k.name(), "alias", k.alias == null ? "" : k.alias, "short", k.shortId(), "state", k.state, "online", net().online(k.id),
-                        "unread", k.unread, "last", k.last, "prev", prev, "out", m != null && m.dir == 1, "verified", k.verified, "ttl", k.ttl));
+                        "unread", k.unread, "last", k.last, "prev", prev, "out", m != null && m.dir == 1, "verified", k.verified, "ttl", k.ttl, "pq", st().pqDsa(k.pub) != null));
             }
             return a.toString();
         }
@@ -317,7 +317,7 @@ public class GizliActivity extends Activity {
             GizliNet n = net();
             return GizliNet.j("cid", k.id, "name", k.name(), "alias", k.alias == null ? "" : k.alias, "id", k.idStr(), "short", k.shortId(), "state", k.state,
                     "online", n.online(k.id), "connecting", n.isConnecting(k.id), "error", n.lastError(k.id), "retry", n.nextTryIn(k.id), "verified", k.verified, "ttl", k.ttl,
-                    "safety", GizliCrypto.safetyNumber(st().myPub(), k.pub), "fp", GizliCrypto.fingerprint(k.pub)).toString();
+                    "safety", GizliCrypto.safetyNumber(st().myPub(), k.pub), "fp", GizliCrypto.fingerprint(k.pub), "pq", st().pqDsa(k.pub) != null, "pqfp", pqFp(k.pub), "mypqfp", myPqFp()).toString();
         }
         @JavascriptInterface public void openChat(long cid, boolean visible) { if (allowed()) net().chatOpen(cid, visible); }
         @JavascriptInterface public String messages(long cid, long before) {
@@ -779,4 +779,7 @@ public class GizliActivity extends Activity {
             return "data:image/png;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
         } catch (Exception e) { return ""; }
     }
+    // v1.8.0: kuantum anahtar parmak izleri (SHA-384 taahhüt) — güvenlik numarasıyla birlikte ayrı kanaldan karşılaştırılır
+    private String pqFp(byte[] pub) { byte[] c = GizliStore.get(this).pqCommit(pub); return c == null ? "" : GizliPQ.fingerprint(c); }
+    private String myPqFp() { byte[] sd = GizliStore.get(this).seed(); if (sd == null) return ""; try { return GizliPQ.fingerprint(GizliPQ.commit(GizliPQ.dsaPub(sd), GizliPQ.kemPub(sd))); } finally { GizliCrypto.wipe(sd); } }
 }
