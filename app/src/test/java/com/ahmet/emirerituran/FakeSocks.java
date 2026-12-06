@@ -11,7 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Test: Tor SOCKS5 yerine geçen yerel vekil. ATYP=3 (alan adı) şart; IP ile istek gelirse kaydeder (DNS sızıntısı belirtisi). */
 final class FakeSocks implements AutoCloseable {
-    final ServerSocket ss; final List<String> hosts = new CopyOnWriteArrayList<>(); final List<String> users = new CopyOnWriteArrayList<>(); volatile int ipRequests = 0;
+    final ServerSocket ss; final List<String> hosts = new CopyOnWriteArrayList<>(); final List<String> users = new CopyOnWriteArrayList<>(); volatile int ipRequests = 0; boolean relay443;
     FakeSocks() throws Exception {
         ss = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         Thread t = new Thread(() -> { while (!ss.isClosed()) { try { Socket c = ss.accept(); new Thread(() -> handle(c)).start(); } catch (Exception e) { break; } } }); t.setDaemon(true); t.start();
@@ -26,8 +26,10 @@ final class FakeSocks implements AutoCloseable {
             in.read(); in.read(); in.read(); int atyp = in.read(); String host;
             if (atyp == 3) { int hl = in.read(); byte[] h = new byte[hl]; in.readFully(h); host = new String(h); } else { ipRequests++; byte[] ip = new byte[atyp == 1 ? 4 : 16]; in.readFully(ip); host = InetAddress.getByAddress(ip).getHostAddress(); }
             int port = (in.read() << 8) | in.read(); hosts.add(host + ":" + port);
-            if (!(host.equals("127.0.0.1") || host.equals("localhost"))) { o.write(new byte[]{5, 4, 0, 1, 0, 0, 0, 0, 0, 0}); return; }
-            try (Socket upS = new Socket("127.0.0.1", port)) {
+            boolean local = host.equals("127.0.0.1") || host.equals("localhost");
+            // v1.8.1: salt-okunur ana ağ IT için Tor yerine geçen aktarıcı — yalnız ad ile, yalnız 443 (kutuda Tor yok)
+            if (!local && !(relay443 && atyp == 3 && port == 443)) { o.write(new byte[]{5, 4, 0, 1, 0, 0, 0, 0, 0, 0}); return; }
+            try (Socket upS = local ? new Socket("127.0.0.1", port) : new Socket(host, 443)) {
                 o.write(new byte[]{5, 0, 0, 1, 127, 0, 0, 1, 0, 0}); o.flush();
                 Thread a = pipe(c.getInputStream(), upS.getOutputStream()); pipe(upS.getInputStream(), o).join(); a.interrupt();
             }

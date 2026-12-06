@@ -36,6 +36,24 @@ public class CuzdanXmrTest {
         assertTrue("geri yükleme yüksekliği ana ağda makul", CuzdanXmr.RESTORE_HEIGHT >= 3_700_000L && CuzdanXmr.RESTORE_HEIGHT <= 3_822_158L);
         k.wipe(); assertArrayEquals(new byte[32], k.spend);
     }
+    @Test public void geriYuklemeYuksekligi() {
+        long now = CuzdanXmr.day(2026, 12, 6) * 86_400_000L + 12 * 3_600_000L;
+        assertEquals("boş = eski alımlar için daha erken", 3_700_000L, CuzdanXmr.parseRestore("", now));
+        assertEquals(3_700_000L, CuzdanXmr.parseRestore(null, now));
+        assertTrue(CuzdanXmr.RESTORE_DEFAULT_OLD < CuzdanXmr.RESTORE_HEIGHT);
+        assertEquals(3_500_000L, CuzdanXmr.parseRestore(" 3500000 ", now));
+        assertEquals(0L, CuzdanXmr.parseRestore("0", now));
+        // tarih: 7 gün pay; çapada kesin
+        assertEquals(CuzdanXmr.heightAtDay(CuzdanXmr.day(2026, 11, 29)), CuzdanXmr.parseRestore("2026-12-06", now));
+        assertTrue(Math.abs(CuzdanXmr.parseRestore("2026-12-06", now) - (3_822_158L - 7 * 720)) < 100);
+        assertEquals(3_822_158L + 720, CuzdanXmr.heightAtDay(CuzdanXmr.day(2026, 12, 7)));
+        assertEquals(1_009_827L, CuzdanXmr.heightAtDay(CuzdanXmr.day(2016, 3, 23)));
+        long h = CuzdanXmr.parseRestore("2026-06-01", now); assertTrue(String.valueOf(h), h > 3_650_000L && h < 3_720_000L);
+        assertEquals("Monero öncesi tarih", 0L, CuzdanXmr.parseRestore("2013-01-01", now));
+        assertTrue(CuzdanXmr.parseRestore("2020-01-01", now) < CuzdanXmr.parseRestore("2024-01-01", now));
+        for (String bad : new String[]{"2027-01-01", "2026-13-01", "2026-02-30", "99999999", "3.5m", "-5", "2026/01/01", "1e6", "abc"})
+            try { CuzdanXmr.parseRestore(bad, now); fail(bad); } catch (IllegalArgumentException ok) { assertNotNull(ok.getMessage()); }
+    }
     @Test public void dugumKurali() {
         assertNull(CuzdanXmr.nodeError("abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuv.onion:18081"));
         assertNull(CuzdanXmr.nodeError("127.0.0.1:18081"));

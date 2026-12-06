@@ -137,13 +137,15 @@ public class GizliActivity extends Activity {
     private boolean allowed() { return unlocked || !GizliStore.exists(this) || !st().pinSet(); }
 
 
-    // ---------- v1.7.0 gizli cüzdan köprüsü (YALNIZ TEST AĞLARI) ----------
+    // ---------- v1.7.0/v1.8.1 gizli cüzdan köprüsü (v1.8.1: YALNIZ ANA AĞLAR) ----------
     private CuzdanServis cz() { return CuzdanServis.get(this); }
     private int bioMode; private String bioPin;
     class Cuzdan {
         @JavascriptInterface public String status() { return allowed() ? cz().status().toString() : err("Kilitli"); }
         @JavascriptInterface public String create(String pin) { return allowed() ? cz().create(pin).toString() : err("Kilitli"); }
         @JavascriptInterface public String restore(String words, String pin) { return allowed() ? cz().restore(words, pin).toString() : err("Kilitli"); }
+        @JavascriptInterface public String restore2(String words, String pin, String xmrFrom) { return allowed() ? cz().restore(words, pin, xmrFrom).toString() : err("Kilitli"); }
+        @JavascriptInterface public String xmrRescan(String from) { return allowed() ? cz().xmrRescan(from).toString() : err("Kilitli"); }
         @JavascriptInterface public String confirmBackup(String a) { return allowed() ? cz().confirmBackup(a).toString() : err("Kilitli"); }
         @JavascriptInterface public String unlock(String pin) { return allowed() ? cz().unlock(pin).toString() : err("Kilitli"); }
         @JavascriptInterface public void lock() { cz().lock(); }

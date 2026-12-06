@@ -120,7 +120,7 @@ final class CuzdanServis {
         return j("exists", exists(), "unlocked", unlocked(), "backedUp", s.optBoolean("backedUp"), "bio", st().meta(M_BIO) != null,
                 "set", settings(), "bal", s.optJSONObject("bal") == null ? new JSONObject() : s.optJSONObject("bal"),
                 "karartma", lvl(), "tor", torReady(), "why", CuzdanKapi.why(lvl(), true, torReady()), "mainnet", true,
-                "migrated", s.optBoolean("migratedFromTest"), "nets", j("BTC", CuzdanTutar.network(CuzdanAdres.Coin.BTC), "XMR", CuzdanTutar.network(CuzdanAdres.Coin.XMR), "ETH", CuzdanTutar.network(CuzdanAdres.Coin.ETH), "SOL", CuzdanTutar.network(CuzdanAdres.Coin.SOL)));
+                "migrated", s.optBoolean("migratedFromTest"), "xmrHeight", xmrHeight(), "nets", j("BTC", CuzdanTutar.network(CuzdanAdres.Coin.BTC), "XMR", CuzdanTutar.network(CuzdanAdres.Coin.XMR), "ETH", CuzdanTutar.network(CuzdanAdres.Coin.ETH), "SOL", CuzdanTutar.network(CuzdanAdres.Coin.SOL)));
     }
 
     // ---------------- oluştur / geri yükle / kilit ----------------
@@ -137,17 +137,32 @@ final class CuzdanServis {
         byte[] ent = GizliCrypto.rand(32); String words = CuzdanKripto.mnemonic(ent); GizliCrypto.wipe(ent);
         return install(words, pin, false);
     }
-    synchronized JSONObject restore(String words, String pin) {
+    synchronized JSONObject restore(String words, String pin) { return restore(words, pin, ""); }
+    /** v1.8.1: xmrFrom = Monero tarama başlangıcı (yükseklik ya da YYYY-AA-GG; boş = 3.700.000) — önceki alımlar kaçmasın. */
+    synchronized JSONObject restore(String words, String pin, String xmrFrom) {
         if (exists()) return j("ok", false, "error", "Cüzdan zaten var. Önce silin.");
         String pe = pinError(pin); if (pe != null) return j("ok", false, "error", pe);
+        long h; try { h = CuzdanXmr.parseRestore(xmrFrom, System.currentTimeMillis()); } catch (IllegalArgumentException ex) { return j("ok", false, "error", ex.getMessage()); }
         String w = CuzdanKripto.normalize(words); String e = CuzdanKripto.checkMnemonic(w); if (e != null) return j("ok", false, "error", e);
-        return install(w, pin, true);
+        JSONObject s = state(); try { s.put("xmrHeight", h); } catch (Exception ignored) {} save(s);
+        JSONObject r = install(w, pin, true); try { r.put("xmrHeight", h); } catch (Exception ignored) {} return r;
     }
+    /** Var olan cüzdanda Monero'yu başka yükseklikten yeniden tara: önbellek dosyası silinir, sonraki açılışta o yükseklikten kurulur. */
+    synchronized JSONObject xmrRescan(String from) {
+        if (!unlocked()) return j("ok", false, "error", "Cüzdan kilitli.");
+        long h; try { h = CuzdanXmr.parseRestore(from, System.currentTimeMillis()); } catch (IllegalArgumentException ex) { return j("ok", false, "error", ex.getMessage()); }
+        if (xmr != null) { try { xmr.close(); } catch (Throwable ignored) {} xmr = null; }
+        File[] fs = walletDir().listFiles(); if (fs != null) for (File f : fs) if (f.getName().startsWith("xmr-mainnet")) GizliStore.secureDelete(f);
+        JSONObject s = state(); try { s.put("xmrHeight", h); JSONObject b = s.optJSONObject("bal"); if (b != null) b.remove("XMR"); JSONObject hi = s.optJSONObject("hist"); if (hi != null) hi.remove("XMR"); } catch (Exception ignored) {} save(s);
+        try { xmrWallet(); } catch (Throwable t) { return j("ok", false, "error", "Monero cüzdanı kurulamadı: " + msg(t)); }
+        return j("ok", true, "xmrHeight", h);
+    }
+    long xmrHeight() { long h = state().optLong("xmrHeight", CuzdanXmr.RESTORE_HEIGHT); return h >= 0 ? h : CuzdanXmr.RESTORE_HEIGHT; }
     private JSONObject install(String words, String pin, boolean restored) {
         byte[] sec = words.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] box = CuzdanKasa.seal(sec, deviceKey(), pin); GizliCrypto.wipe(sec);
         st().meta(M_BOX, box);
-        JSONObject s = state(); try { s.put("backedUp", restored); s.put("created", System.currentTimeMillis()); s.put("net", NET_V); s.remove("migratedFromTest"); } catch (Exception ignored) {} save(s);
+        JSONObject s = state(); try { s.put("backedUp", restored); s.put("created", System.currentTimeMillis()); s.put("net", NET_V); s.remove("migratedFromTest"); if (!restored) s.put("xmrHeight", CuzdanXmr.RESTORE_HEIGHT); } catch (Exception ignored) {} save(s);
         mnemonic = words; touch();
         String xseed = "";
         try { xseed = xmrWallet().seed25(); } catch (Throwable t) { xseed = ""; }
@@ -249,7 +264,7 @@ final class CuzdanServis {
             byte[] sd = seed(); CuzdanXmr.Keys k = CuzdanXmr.keys(sd, CuzdanXmr.MAINNET);
             String pass = GizliCrypto.hex(GizliCrypto.hkdf(sd, new byte[0], "GZXMR1|wallet-file".getBytes(), 32)); GizliCrypto.wipe(sd);
             File d = walletDir(); d.mkdirs();
-            try { xmr = new CuzdanXmr.Wallet(new File(d, "xmr-mainnet"), pass, k, CuzdanXmr.RESTORE_HEIGHT); } finally { k.wipe(); }
+            try { xmr = new CuzdanXmr.Wallet(new File(d, "xmr-mainnet"), pass, k, xmrHeight()); } finally { k.wipe(); }
         }
         return xmr;
     }

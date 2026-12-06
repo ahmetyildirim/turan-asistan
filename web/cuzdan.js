@@ -43,7 +43,7 @@
         '<button id="czNew" class="primary wide">Yeni cüzdan oluştur</button><button id="czRestore" class="link wide">Kelimelerle geri yükle</button>';
       b.innerHTML = h;
       $('czNew').onclick = function () { pinSheet('Yeni cüzdan PIN\'i', 'Devam', function (p1) { pinSheet('PIN\'i tekrar girin', 'Oluştur', function (p2) { if (p1 !== p2) return toast('PIN\'ler aynı değil.'); var r = J(N.create(p1), {}); if (!r.ok) return toast(r.error); C.words = r.words; C.xseed = r.xmrSeed; render(); }); }); };
-      $('czRestore').onclick = function () { Z.prompt2('Kurtarma kelimeleri', '12 veya 24 kelime, boşlukla', '', 'Devam', function (w) { if (!w) return; pinSheet('Yeni cüzdan PIN\'i', 'Geri yükle', function (p) { var r = J(N.restore(w, p), {}); if (!r.ok) return toast(r.error); toast('Cüzdan geri yüklendi.'); render(); }); }, true); };
+      $('czRestore').onclick = function () { Z.prompt2('Kurtarma kelimeleri', '12 veya 24 kelime, boşlukla', '', 'Devam', function (w) { if (!w) return; Z.prompt2('Monero tarama başlangıcı', 'Boş = 3700000 (≈ Haziran 2026). Daha önce Monero aldıysanız ilk alım tarihinden ÖNCESİNİ girin: yükseklik (ör. 3500000) ya da tarih YYYY-AA-GG', '', 'Devam', function (xf) { if (xf == null) return; pinSheet('Yeni cüzdan PIN\'i', 'Geri yükle', function (p) { var r = J(N.restore2 ? N.restore2(w, p, xf || '') : N.restore(w, p), {}); if (!r.ok) return toast(r.error, 5000); toast('Cüzdan geri yüklendi. Monero ' + (r.xmrHeight != null ? r.xmrHeight : '') + ' yüksekliğinden taranır.', 5000); render(); }); }); }, true); };
       return;
     }
     if (!st.unlocked) {
@@ -110,6 +110,7 @@
       ed('electrum', 'Bitcoin ana ağ Electrum', 'ssl://ad:port veya tcp://ad.onion:port'),
       ed('ethRpc', 'Ethereum ana ağ RPC (chainId 1)', 'https://… veya http://….onion'),
       ed('solRpc', 'Solana ana ağ RPC (mainnet-beta)', 'https://… veya http://….onion'),
+      { label: '⟲ Monero\'yu baştan tara (şu an ' + (J(N.status(), {}).xmrHeight || '—') + ')', fn: function () { Z.prompt2('Monero tarama başlangıcı', 'Yükseklik (ör. 3500000) ya da tarih YYYY-AA-GG; boş = 3700000', '', 'Yeniden tara', function (v) { if (v == null) return; var r = J(N.xmrRescan ? N.xmrRescan(v) : '{"ok":false,"error":"Desteklenmiyor"}', {}); toast(r.ok ? 'Monero ' + r.xmrHeight + ' yüksekliğinden yeniden taranacak; Yenile\'ye basın.' : r.error, 5000); }); } },
       { label: '👆 Biyometriyle açmayı etkinleştir', fn: function () { pinSheet('Biyometri için PIN', 'Devam', function (p) { N.bio(3, p); }); } },
       { label: '🗑 Cüzdanı bu telefondan sil', cls: 'dangerBtn', fn: function () { Z.prompt2('Cüzdanı sil', 'Onay için SİL yazın', '', 'Sil', function (v) { var r = J(N.wipe(v || ''), {}); toast(r.ok ? 'Cüzdan silindi.' : r.error); render(); }, false, 'dangerBtn'); } }
     ]);

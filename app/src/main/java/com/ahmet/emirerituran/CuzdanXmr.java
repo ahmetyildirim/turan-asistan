@@ -21,6 +21,39 @@ final class CuzdanXmr {
     /** Yeni/geri yüklenen ana ağ cüzdanı tarama başlangıcı. Bu tohumun Monero anahtarları Turan'a özgü türetilir ve 1.8.1'den
      *  (Aralık 2026) önce ana ağda kullanılamazdı; 3.800.000 ≈ Kasım 2026 (salt okunur: 6 Ara 2026 yüksekliği 3.822.158). */
     static final long RESTORE_HEIGHT = 3_800_000L;
+    /** Geri yüklemede kullanıcı boş bırakırsa: daha erken (≈ Haziran 2026) — eski alımlar kaçmasın. */
+    static final long RESTORE_DEFAULT_OLD = 3_700_000L;
+    /** Tarih → yükseklik çapaları (UTC gün, yükseklik): başlangıç, v2 (2 dk blok) çatalı, 6 Ara 2026 salt-okunur ölçüm. */
+    static final long[][] ANCHOR = {{day(2014, 4, 18), 0L}, {day(2016, 3, 23), 1_009_827L}, {day(2026, 12, 6), 3_822_158L}};
+    static final long BLOCKS_PER_DAY = 720L, MARGIN_DAYS = 7L;
+    static long day(int y, int m, int d) {
+        java.util.GregorianCalendar c = new java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")); c.clear(); c.setLenient(false); c.set(y, m - 1, d);
+        return Math.floorDiv(c.getTimeInMillis(), 86_400_000L);
+    }
+    /** UTC günündeki tahmini yükseklik (çapalar arası doğrusal; son çapadan sonra 720/gün). */
+    static long heightAtDay(long dy) {
+        if (dy <= ANCHOR[0][0]) return 0;
+        for (int i = 1; i < ANCHOR.length; i++) if (dy <= ANCHOR[i][0])
+            return ANCHOR[i - 1][1] + (ANCHOR[i][1] - ANCHOR[i - 1][1]) * (dy - ANCHOR[i - 1][0]) / (ANCHOR[i][0] - ANCHOR[i - 1][0]);
+        long[] l = ANCHOR[ANCHOR.length - 1]; return l[1] + (dy - l[0]) * BLOCKS_PER_DAY;
+    }
+    /**
+     * Geri yükleme başlangıcı: boş = {@link #RESTORE_DEFAULT_OLD}; yalnız rakam = yükseklik (0 … bugünün tahmini);
+     * YYYY-AA-GG = o günden 7 gün önceki tahmini yükseklik. Geçersizse IllegalArgumentException (Türkçe ileti).
+     */
+    static long parseRestore(String in, long nowMs) {
+        String v = in == null ? "" : in.trim();
+        long today = Math.floorDiv(nowMs, 86_400_000L), max = heightAtDay(today) + 2 * BLOCKS_PER_DAY;
+        if (v.isEmpty()) return Math.min(RESTORE_DEFAULT_OLD, max);
+        if (v.matches("\\d{1,9}")) { long h = Long.parseLong(v); if (h > max) throw new IllegalArgumentException("Monero yüksekliği gelecekte (en çok ≈" + max + ")."); return h; }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})").matcher(v);
+        if (!m.matches()) throw new IllegalArgumentException("Monero başlangıcı yükseklik (ör. 3500000) ya da tarih (YYYY-AA-GG) olmalı.");
+        long dy;
+        try { dy = day(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))); }
+        catch (RuntimeException e) { throw new IllegalArgumentException("Tarih geçersiz."); }
+        if (dy > today) throw new IllegalArgumentException("Tarih gelecekte olamaz.");
+        return Math.max(0L, heightAtDay(dy - MARGIN_DAYS));
+    }
     static final BigInteger P = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19));
     static final BigInteger L = BigInteger.ONE.shiftLeft(252).add(new BigInteger("27742317777372353535851937790883648493"));
     static final BigInteger D = BigInteger.valueOf(-121665).multiply(BigInteger.valueOf(121666).modInverse(P)).mod(P);
