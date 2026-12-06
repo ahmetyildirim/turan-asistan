@@ -15,6 +15,8 @@ final class GizliHandshake {
     interface Allow { boolean ok(byte[] peerPub); }
     static final class Result { byte[] peer, tx, rx; }
 
+    /** v1 sonucunu ortak sonuca çevirir (legacy = kuantum korumasız). */
+    static GizliPQ.Result asPQ(Result v1) { GizliPQ.Result r = new GizliPQ.Result(); r.legacy = true; r.peer = v1.peer; r.tx = v1.tx; r.rx = v1.rx; return r; }
     static void writeH(OutputStream o, byte[] b) throws IOException { o.write(new byte[]{(byte) (b.length >>> 8), (byte) b.length}); o.write(b); o.flush(); }
     static byte[] readH(DataInputStream in, int expect) throws IOException { int n = in.readUnsignedShort(); if (n != expect) throw new IOException("el sıkışma"); byte[] b = new byte[n]; in.readFully(b); return b; }
     static byte[] sl(byte[] b, int off, int len) { byte[] r = new byte[len]; System.arraycopy(b, off, r, 0, len); return r; }
@@ -36,8 +38,10 @@ final class GizliHandshake {
         Result r = new Result(); r.peer = edB; r.tx = sl(keys, 0, 32); r.rx = sl(keys, 32, 32); GizliCrypto.wipe(keys); return r;
     }
     /** Yanıtlayan taraf: allow(peer) false ise imzalı yanıt bile gönderilmez (tanımadığına kimlik sızdırmaz). */
-    static Result responder(DataInputStream in, OutputStream o, byte[] seed, Allow allow, String domain) throws IOException {
-        byte[] m1 = readH(in, 84); byte[] mg = magic(domain);
+    static Result responder(DataInputStream in, OutputStream o, byte[] seed, Allow allow, String domain) throws IOException { return responder(readH(in, 84), in, o, seed, allow, domain); }
+    /** v1.8.0: ilk mesaj çağıranca okunmuş (v1/v2 ayrımı uzunluktan). */
+    static Result responder(byte[] m1, DataInputStream in, OutputStream o, byte[] seed, Allow allow, String domain) throws IOException {
+        if (m1.length != 84) throw new IOException("el sıkışma"); byte[] mg = magic(domain);
         for (int i = 0; i < 4; i++) if (m1[i] != mg[i]) throw new IOException("sürüm");
         byte[] edA = sl(m1, 4, 32), ephA = sl(m1, 36, 32), nA = sl(m1, 68, 16);
         byte[] me = GizliCrypto.edPublic(seed);

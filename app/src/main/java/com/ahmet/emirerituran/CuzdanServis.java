@@ -159,8 +159,13 @@ final class CuzdanServis {
         byte[] sec = CuzdanKasa.open(st().meta(M_BOX), deviceKey(), pin, null);
         pinResult(sec != null);
         if (sec == null) return j("ok", false, "error", "PIN yanlış.");
+        boolean bioReset = false;
+        if (!CuzdanKasa.isV2(st().meta(M_BOX))) { // v1.8.0: PBKDF2 → Argon2id yükseltmesi (biyometri sarımı eski PIN anahtarına bağlı → yeniden etkinleştirilmeli)
+            st().meta(M_BOX, CuzdanKasa.seal(sec, deviceKey(), pin));
+            if (st().meta(M_BIO) != null) { st().metaDel(M_BIO); bioReset = true; }
+        }
         mnemonic = new String(sec, java.nio.charset.StandardCharsets.UTF_8); GizliCrypto.wipe(sec); touch();
-        return j("ok", true);
+        return bioReset ? j("ok", true, "note", "Kasa Argon2id'ye yükseltildi; biyometrik açmayı yeniden etkinleştirin.") : j("ok", true);
     }
     /** PIN'i yeniden doğrula (gönderim onayı). */
     synchronized boolean checkPin(String pin) {
@@ -196,7 +201,7 @@ final class CuzdanServis {
         try {
             byte[] box = st().meta(M_BOX); byte[] salt = CuzdanKasa.salt(box);
             if (!checkPin(pin)) return j("ok", false, "error", "PIN yanlış.");
-            byte[] pk = CuzdanKasa.pinKey(pin, salt); byte[] ct = c.doFinal(pk); GizliCrypto.wipe(pk);
+            byte[] pk = CuzdanKasa.isV2(box) ? CuzdanKasa.pinKey2(pin, salt) : CuzdanKasa.pinKey(pin, salt); byte[] ct = c.doFinal(pk); GizliCrypto.wipe(pk);
             st().meta(M_BIO, GizliCrypto.cat(c.getIV(), ct)); return j("ok", true);
         } catch (Exception e) { return j("ok", false, "error", "Biyometri etkinleştirilemedi."); }
     }

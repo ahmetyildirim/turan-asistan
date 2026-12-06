@@ -145,6 +145,33 @@ final class GizliStore extends SQLiteOpenHelper {
         getWritableDatabase().insertWithOnConflict("meta", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
+    // ---------- v1.8.0 kişi PQ anahtarları (sabitleme; meta anahtar adı HMAC ile, değer AES-GCM ile şifreli) ----------
+    /** Biçim: 1 ‖ ML-DSA-65 açık (1952) ‖ ML-KEM-768 açık (1184)  ya da  2 ‖ taahhüt (48, SHA-384; davetten, anahtar henüz alınmadı). */
+    private final java.util.Map<String, byte[]> pqCache = new java.util.HashMap<>();
+    synchronized byte[] pqRaw(byte[] pub) {
+        String h = GizliCrypto.hex(pub); if (pqCache.containsKey(h)) return pqCache.get(h);
+        byte[] v = meta("pq:" + hidx(pub)); pqCache.put(h, v); return v;
+    }
+    byte[] pqDsa(byte[] pub) { byte[] v = pqRaw(pub); return v != null && v[0] == 1 && v.length == 1 + GizliPQ.DSA_PK + GizliPQ.KEM_PK ? GizliHandshake.sl(v, 1, GizliPQ.DSA_PK) : null; }
+    byte[] pqKem(byte[] pub) { byte[] v = pqRaw(pub); return v != null && v[0] == 1 && v.length == 1 + GizliPQ.DSA_PK + GizliPQ.KEM_PK ? GizliHandshake.sl(v, 1 + GizliPQ.DSA_PK, GizliPQ.KEM_PK) : null; }
+    byte[] pqCommit(byte[] pub) {
+        byte[] v = pqRaw(pub); if (v == null) return null;
+        if (v[0] == 2 && v.length == 1 + GizliPQ.COMMIT) return GizliHandshake.sl(v, 1, GizliPQ.COMMIT);
+        byte[] d = pqDsa(pub), k = pqKem(pub); return d == null || k == null ? null : GizliPQ.commit(d, k);
+    }
+    /** İlk PQ el sıkışmasında sabitlenir; sonradan farklı anahtar gelirse el sıkışma zaten reddedilir. */
+    synchronized void pqPin(byte[] pub, byte[] dsa, byte[] kem) {
+        if (pqDsa(pub) != null) return;
+        byte[] c = pqCommit(pub); if (c != null && !GizliCrypto.eq(c, GizliPQ.commit(dsa, kem))) throw new SecurityException("PQ taahhüdü tutmuyor");
+        byte[] v = GizliCrypto.cat(new byte[]{1}, dsa, kem); meta("pq:" + hidx(pub), v); pqCache.put(GizliCrypto.hex(pub), v);
+    }
+    synchronized void pqPinCommit(byte[] pub, byte[] commit) {
+        if (pqRaw(pub) != null || commit == null || commit.length != GizliPQ.COMMIT) return;
+        byte[] v = GizliCrypto.cat(new byte[]{2}, commit); meta("pq:" + hidx(pub), v); pqCache.put(GizliCrypto.hex(pub), v);
+    }
+    /** "kuantum korumasız" uyarısı bu kişi için gösterildi mi (bir kez göster). */
+    synchronized boolean pqWarnOnce(byte[] pub) { String k = "pqw:" + hidx(pub); if (meta(k) != null) return false; meta(k, new byte[]{1}); return true; }
+
     boolean hasIdentity() { return meta("seed") != null; }
     byte[] seed() { return meta("seed"); }
     byte[] myPub() { byte[] s = seed(); return s == null ? null : GizliCrypto.edPublic(s); }
@@ -157,11 +184,18 @@ final class GizliStore extends SQLiteOpenHelper {
         g.init(pin.getBytes(StandardCharsets.UTF_8), salt, 60000);
         return ((KeyParameter) g.generateDerivedParameters(256)).getKey();
     }
-    void setPin(String pin) { byte[] salt = GizliCrypto.rand(16); meta("pin", GizliCrypto.cat(salt, pbkdf(pin, salt))); prefs(ctx).edit().putInt("fails", 0).apply(); }
+    /** v1.8.0: Argon2id (biçim 'A' ‖ tuz 32 ‖ özet 32). Eski PBKDF2 kaydı (tuz 16 ‖ özet 32) doğru PIN'de Argon2id'ye yükseltilir. */
+    private static byte[] argonPin(String pin, byte[] salt) { byte[] p = pin.getBytes(StandardCharsets.UTF_8); try { return GizliKdf.argon2id(p, salt, 32); } finally { GizliCrypto.wipe(p); } }
+    void setPin(String pin) { byte[] salt = GizliCrypto.rand(32); meta("pin", GizliCrypto.cat(new byte[]{'A'}, salt, argonPin(pin, salt))); prefs(ctx).edit().putInt("fails", 0).apply(); }
     boolean checkPin(String pin) {
         byte[] v = meta("pin"); if (v == null) return true;
-        byte[] salt = java.util.Arrays.copyOfRange(v, 0, 16), h = java.util.Arrays.copyOfRange(v, 16, v.length);
-        boolean ok = GizliCrypto.eq(h, pbkdf(pin, salt));
+        boolean ok;
+        if (v.length == 65 && v[0] == 'A') ok = GizliCrypto.eq(java.util.Arrays.copyOfRange(v, 33, 65), argonPin(pin, java.util.Arrays.copyOfRange(v, 1, 33)));
+        else {
+            byte[] salt = java.util.Arrays.copyOfRange(v, 0, 16), h = java.util.Arrays.copyOfRange(v, 16, v.length);
+            ok = GizliCrypto.eq(h, pbkdf(pin, salt));
+            if (ok) setPin(pin); // yükseltme
+        }
         SharedPreferences p = prefs(ctx); p.edit().putInt("fails", ok ? 0 : p.getInt("fails", 0) + 1).apply();
         return ok;
     }
@@ -207,6 +241,7 @@ final class GizliStore extends SQLiteOpenHelper {
     }
     synchronized void deleteContact(long id) {
         clearChat(id);
+        for (Contact x : contacts()) if (x.id == id) { metaDel("pq:" + hidx(x.pub)); metaDel("pqw:" + hidx(x.pub)); pqCache.remove(GizliCrypto.hex(x.pub)); }
         getWritableDatabase().delete("contact", "id=?", new String[]{String.valueOf(id)}); loaded = false;
     }
     synchronized void clearChat(long cid) {

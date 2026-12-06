@@ -23,6 +23,12 @@ final class GizliKapi {
     static final long INVITE_MS = 10 * 60 * 1000L;
     static final int MAX_INVITES = 20;
     static final String SCHEME = "gizlihat:davet:1:";
+    /** v1.8.0: davet, davet edenin PQ anahtar taahhüdünü (SHA-384, 96 hane) Ed25519 imzası kapsamında taşır; kapıdan bağlanınca
+     *  el sıkışmadaki ML-DSA/ML-KEM anahtarları bu taahhüde uymak zorunda (QR'a 5 KB'lık ML-DSA imzası sığmadığı için taahhüt). */
+    static final String SCHEME2 = "gizlihat:davet:2:";
+    static byte[] inviteToSign2(String id, String door, String token, long exp, String pqc) {
+        return ("GZDAVET2|" + id.toLowerCase(java.util.Locale.ROOT) + "|" + door + "|" + token + "|" + exp + "|" + pqc).getBytes(StandardCharsets.UTF_8);
+    }
 
     static byte[] inviteToSign(String id, String door, String token, long exp) {
         return ("GZDAVET1|" + id.toLowerCase(java.util.Locale.ROOT) + "|" + door + "|" + token + "|" + exp).getBytes(StandardCharsets.UTF_8);
@@ -31,16 +37,19 @@ final class GizliKapi {
     static String[] makeInvite(byte[] seed, String door, long now) {
         String id = GizliCrypto.idOf(GizliCrypto.edPublic(seed)), token = GizliCrypto.hex(GizliCrypto.rand(16));
         long exp = now + INVITE_MS;
-        String sig = GizliCrypto.hex(GizliCrypto.sign(seed, inviteToSign(id, door, token, exp)));
-        return new String[]{SCHEME + id + ":" + door + ":" + token + ":" + exp + ":" + sig, tokenHash(token), String.valueOf(exp)};
+        String pqc = GizliCrypto.hex(GizliPQ.commit(GizliPQ.dsaPub(seed), GizliPQ.kemPub(seed)));
+        String sig = GizliCrypto.hex(GizliCrypto.sign(seed, inviteToSign2(id, door, token, exp, pqc)));
+        return new String[]{SCHEME2 + id + ":" + door + ":" + token + ":" + exp + ":" + pqc + ":" + sig, tokenHash(token), String.valueOf(exp)};
     }
     static String tokenHash(String token) { return GizliCrypto.hex(GizliCrypto.sha256(("GZDAVET1|" + token).getBytes(StandardCharsets.UTF_8))); }
 
-    static final class Invite { String id, door, token, error; long exp; byte[] pub; }
+    static final class Invite { String id, door, token, error, warn; long exp; byte[] pub, pqc; }
     /** QR metnini çözer ve doğrular (biçim, süre, imza). */
     static Invite parseInvite(String s, long now) {
         Invite v = new Invite();
+        if (s != null && s.startsWith(SCHEME2)) return parseInvite2(s, now);
         if (s == null || !s.startsWith(SCHEME)) { v.error = "Davet değil."; return v; }
+        v.warn = "Eski sürüm daveti: " + GizliPQ.WARN + ".";
         String[] p = s.substring(SCHEME.length()).trim().split(":");
         if (p.length != 5) { v.error = "Davet bozuk."; return v; }
         v.id = p[0]; v.door = p[1]; v.token = p[2];
@@ -51,6 +60,20 @@ final class GizliKapi {
         if (now > v.exp) { v.error = "Davetin süresi doldu (10 dk). Yeni davet isteyin."; return v; }
         if (v.exp - now > INVITE_MS + 60000) { v.error = "Davet süresi geçersiz."; return v; }
         return v;
+    }
+
+    static Invite parseInvite2(String s, long now) {
+        Invite v = new Invite();
+        String[] p = s.substring(SCHEME2.length()).trim().split(":");
+        if (p.length != 6) { v.error = "Davet bozuk."; return v; }
+        v.id = p[0]; v.door = p[1]; v.token = p[2];
+        try { v.exp = Long.parseLong(p[3]); } catch (Exception e) { v.error = "Davet bozuk."; return v; }
+        v.pub = GizliCrypto.parseId(v.id);
+        if (v.pub == null || !v.door.matches("[a-z2-7]{56}") || !v.token.matches("[0-9a-f]{32}") || !p[4].matches("[0-9a-f]{96}") || !p[5].matches("[0-9a-f]{128}")) { v.error = "Davet bozuk."; return v; }
+        if (!GizliCrypto.verify(v.pub, inviteToSign2(v.id, v.door, v.token, v.exp, p[4]), GizliCrypto.unhex(p[5]))) { v.error = "Davet imzası geçersiz."; return v; }
+        if (now > v.exp) { v.error = "Davetin süresi doldu (10 dk). Yeni davet isteyin."; return v; }
+        if (v.exp - now > INVITE_MS + 60000) { v.error = "Davet süresi geçersiz."; return v; }
+        v.pqc = GizliCrypto.unhex(p[4]); return v;
     }
 
     /** Kapı durumu (meta "kapi"): {on, open, door(seed hex), invites:[{h,exp}], lines:{hpub:{seed,cpriv,cpub}}, peer:{hpub:{onion,auth}}, moved:{hpub:1}} */

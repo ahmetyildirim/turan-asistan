@@ -73,6 +73,7 @@ final class GizliCtl {
             if (x != null && !x.isEmpty()) c.put("x", x);
             c.put("signer", GizliCrypto.idOf(GizliCrypto.edPublic(seed)));
             c.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, toSign(c))));
+            c.put("pqsig", GizliPQ.pqSign(seed, toSign(c))); // v1.8.0 hibrit: Ed25519 + ML-DSA-65
         } catch (Exception e) { throw new RuntimeException(e); }
         return c;
     }
@@ -85,7 +86,7 @@ final class GizliCtl {
             if (sig.length() != 128 || !sig.matches("[0-9a-f]+")) return false;
             byte[] pub = GizliCrypto.parseId(c.optString("signer", ""));
             if (pub == null) return false;
-            return GizliCrypto.verify(pub, toSign(c), GizliCrypto.unhex(sig));
+            return GizliCrypto.verify(pub, toSign(c), GizliCrypto.unhex(sig)) && GizliPQ.pqCheck(pub, toSign(c), c.optString("pqsig", null));
         } catch (Exception e) { return false; }
     }
 
@@ -218,16 +219,21 @@ final class GizliCtl {
     static String msgSign(byte[] seed, String mid, long ts, String from, String to, boolean nf, String text) {
         return GizliCrypto.hex(GizliCrypto.sign(seed, msgToSign(mid, ts, from, to, nf, text)));
     }
-    static boolean msgVerify(String from, String mid, long ts, String to, boolean nf, String text, String sig) {
+    /** v1.8.0 hibrit PQ yarısı (ayrı alan "pqsig"; eski sürümler yok sayar). */
+    static String msgPqSign(byte[] seed, String mid, long ts, String from, String to, boolean nf, String text) { return GizliPQ.pqSign(seed, msgToSign(mid, ts, from, to, nf, text)); }
+    static boolean msgVerify(String from, String mid, long ts, String to, boolean nf, String text, String sig) { return msgVerify(from, mid, ts, to, nf, text, sig, null); }
+    static boolean msgVerify(String from, String mid, long ts, String to, boolean nf, String text, String sig, String pqsig) {
         try {
             if (sig == null || !sig.matches("[0-9a-f]{128}")) return false;
             byte[] pub = GizliCrypto.parseId(from); if (pub == null) return false;
-            return GizliCrypto.verify(pub, msgToSign(mid, ts, from, to, nf, text), GizliCrypto.unhex(sig));
+            byte[] m = msgToSign(mid, ts, from, to, nf, text);
+            return GizliCrypto.verify(pub, m, GizliCrypto.unhex(sig)) && GizliPQ.pqCheck(pub, m, pqsig);
         } catch (Exception e) { return false; }
     }
     /** İmzalı asıl iletiden yeniden adresleme zarfı (değiştirilmeden). */
-    static JSONObject orig(String from, String to, String mid, long ts, boolean nf, String text, String sig) {
-        try { return new JSONObject().put("from", from).put("to", to).put("mid", mid).put("ts", ts).put("nf", nf).put("text", text).put("sig", sig); }
+    static JSONObject orig(String from, String to, String mid, long ts, boolean nf, String text, String sig) { return orig(from, to, mid, ts, nf, text, sig, null); }
+    static JSONObject orig(String from, String to, String mid, long ts, boolean nf, String text, String sig, String pqsig) {
+        try { JSONObject o = new JSONObject().put("from", from).put("to", to).put("mid", mid).put("ts", ts).put("nf", nf).put("text", text).put("sig", sig); if (pqsig != null) o.put("pqsig", pqsig); return o; }
         catch (Exception e) { throw new RuntimeException(e); }
     }
     /**
@@ -242,7 +248,7 @@ final class GizliCtl {
         if (body.optBoolean("nf")) return "Gönderen bu iletiyi YENİDEN ADRESLENEMEZ olarak işaretledi.";
         String sig = body.optString("sig", "");
         if (sig.isEmpty()) return "İletide gönderen imzası yok (1.6.0 öncesi ya da doğrulanamadı); yeniden adreslenemez.";
-        JSONObject o = orig(from, to, mid, ts, false, body.optString("text"), sig);
+        JSONObject o = orig(from, to, mid, ts, false, body.optString("text"), sig, body.optString("pqsig", null));
         String why = fwdCheck(o);
         return why == null ? o : "Yeniden adreslenemez (" + why + ").";
     }
@@ -256,7 +262,7 @@ final class GizliCtl {
         if (!mid.matches("[0-9a-f]{8,40}")) return "kimlik geçersiz";
         if (text == null || text.length() > MAX_TEXT) return "metin geçersiz";
         if (!(o.opt("nf") instanceof Boolean)) return "bayrak geçersiz";
-        if (!msgVerify(from, mid, o.optLong("ts"), to, o.optBoolean("nf"), text, sig)) return "imza geçersiz";
+        if (!msgVerify(from, mid, o.optLong("ts"), to, o.optBoolean("nf"), text, sig, o.optString("pqsig", null))) return "imza geçersiz";
         if (o.optBoolean("nf")) return "YENİDEN ADRESLENEMEZ";
         return null;
     }
@@ -369,10 +375,13 @@ final class GizliCtl {
     static String annSign(byte[] seed, String gid, String mid, long ts, String prio, String drafter, String text) {
         return GizliCrypto.hex(GizliCrypto.sign(seed, annToSign(gid, mid, ts, prio, drafter, text)));
     }
-    static boolean annVerify(byte[] commanderPub, String gid, String mid, long ts, String prio, String drafter, String text, String sigHex) {
+    static String annPqSign(byte[] seed, String gid, String mid, long ts, String prio, String drafter, String text) { return GizliPQ.pqSign(seed, annToSign(gid, mid, ts, prio, drafter, text)); }
+    static boolean annVerify(byte[] commanderPub, String gid, String mid, long ts, String prio, String drafter, String text, String sigHex) { return annVerify(commanderPub, gid, mid, ts, prio, drafter, text, sigHex, null); }
+    static boolean annVerify(byte[] commanderPub, String gid, String mid, long ts, String prio, String drafter, String text, String sigHex, String pqsig) {
         try {
             if (commanderPub == null || sigHex == null || sigHex.length() != 128) return false;
-            return GizliCrypto.verify(commanderPub, annToSign(gid, mid, ts, prio, drafter, text), GizliCrypto.unhex(sigHex));
+            byte[] m = annToSign(gid, mid, ts, prio, drafter, text);
+            return GizliCrypto.verify(commanderPub, m, GizliCrypto.unhex(sigHex)) && GizliPQ.pqCheck(commanderPub, m, pqsig);
         } catch (Exception e) { return false; }
     }
     /**
@@ -383,7 +392,7 @@ final class GizliCtl {
         try {
             JSONObject o = new JSONObject(pt.toString());
             String p = prio(o.optString("prio")); String dr = o.optString("drafter", "");
-            boolean signedOk = GizliGroup.idEq(sender, commander) && annVerify(commanderPub, gid, mid, o.optLong("ts"), p, dr, o.optString("text"), o.optString("asig", ""));
+            boolean signedOk = GizliGroup.idEq(sender, commander) && annVerify(commanderPub, gid, mid, o.optLong("ts"), p, dr, o.optString("text"), o.optString("asig", ""), o.optString("apqsig", null));
             o.put("annSigned", signedOk);
             if (!signedOk) {
                 if ("FLASH".equals(p)) { o.put("prio", ""); o.put("warn", "Onaysız FLASH duyuru reddedildi (komutan imzası yok)."); }

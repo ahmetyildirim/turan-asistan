@@ -98,21 +98,34 @@ final class GizliCrypto {
         SHA512Digest d = new SHA512Digest(); for (byte[] p : parts) d.update(p, 0, p.length); byte[] h = new byte[64]; d.doFinal(h, 0); return h;
     }
 
-    /** Yön başına AEAD; nonce = 4 sıfır + 8 bayt sayaç (her anahtar yalnız bir oturumda kullanılır). */
+    /**
+     * Yön başına AEAD; nonce = 4 sıfır + 8 bayt sayaç (her anahtar yalnız bir oturumda kullanılır).
+     * v1.8.0: ratchet=true (hibrit v2 oturumları) → her 256 çerçevede anahtar HKDF ile tek yönlü ilerletilir ve eskisi silinir
+     * (oturum içi ileri gizlilik: ele geçirilen anlık anahtar önceki çerçeveleri açamaz). İki uç sayaçla kilit adımında ilerler.
+     */
     static final class Aead {
-        private final byte[] key; private long ctr = 0;
-        Aead(byte[] key) { this.key = key; }
-        private byte[] nonce() { byte[] n = new byte[12]; long c = ctr++; for (int i = 0; i < 8; i++) n[4 + i] = (byte) (c >>> (8 * i)); return n; }
+        static final int RATCHET_EVERY = 256;
+        private byte[] key; private long ctr = 0; private final boolean ratchet;
+        Aead(byte[] key) { this(key, false); }
+        Aead(byte[] key, boolean ratchet) { if (key == null || key.length != 32) throw new IllegalArgumentException("anahtar"); this.key = key.clone(); this.ratchet = ratchet; } // v1.8.0 K-1: kopya (çağıranın silmesi oturum anahtarını sıfırlamasın)
+        private byte[] nonce() {
+            if (ratchet && ctr > 0 && ctr % RATCHET_EVERY == 0) {
+                byte[] nk = hkdf(key, new byte[0], ("GZRATCHET1|" + ctr).getBytes(StandardCharsets.US_ASCII), 32); wipe(key); key = nk;
+            }
+            if (ctr == Long.MAX_VALUE) throw new IllegalStateException("nonce tükendi");
+            byte[] n = new byte[12]; long c = ctr++; for (int i = 0; i < 8; i++) n[4 + i] = (byte) (c >>> (8 * i)); return n;
+        }
         synchronized byte[] seal(byte[] pt) {
-            ChaCha20Poly1305 c = new ChaCha20Poly1305(); c.init(true, new AEADParameters(new KeyParameter(key), 128, nonce()));
+            byte[] nn = nonce(); ChaCha20Poly1305 c = new ChaCha20Poly1305(); c.init(true, new AEADParameters(new KeyParameter(key), 128, nn));
             byte[] out = new byte[c.getOutputSize(pt.length)]; int n = c.processBytes(pt, 0, pt.length, out, 0);
             try { c.doFinal(out, n); } catch (InvalidCipherTextException e) { throw new RuntimeException(e); }
             return out;
         }
         synchronized byte[] open(byte[] ct) throws InvalidCipherTextException {
-            ChaCha20Poly1305 c = new ChaCha20Poly1305(); c.init(false, new AEADParameters(new KeyParameter(key), 128, nonce()));
+            byte[] nn = nonce(); ChaCha20Poly1305 c = new ChaCha20Poly1305(); c.init(false, new AEADParameters(new KeyParameter(key), 128, nn));
             byte[] out = new byte[c.getOutputSize(ct.length)]; int n = c.processBytes(ct, 0, ct.length, out, 0); c.doFinal(out, n); return out;
         }
+        synchronized void destroy() { wipe(key); }
     }
 
     // ---------- 0x kimliği / onion ----------

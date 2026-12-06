@@ -74,10 +74,14 @@ public class GizliDevirTest {
         for (String n : new String[]{"../dek", "files/../../shared_prefs/x.xml", "/data/x", "files/", "files/.hidden/../x", "files/a/b", "dek\n", null}) assertFalse(n, GizliDevir.okName(n));
     }
     @Test public void qrDogrulama() {
-        assertNotNull(GizliDevir.parse("gizlihat:devir:1:8.8.8.8:5000:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[16])).error);  // İnternet adresi yok
-        assertNull(GizliDevir.parse("gizlihat:devir:1:192.168.1.5:5000:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[16])).error);
-        assertNotNull(GizliDevir.parse("gizlihat:devir:1:192.168.1.5:22:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[16])).error);
-        assertNotNull(GizliDevir.parse("gizlihat:devir:1:evil.com:5000:aa:bb").error);
+        assertNotNull(GizliDevir.parse("gizlihat:devir:2:8.8.8.8:5000:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[48])).error);  // İnternet adresi yok
+        assertNull(GizliDevir.parse("gizlihat:devir:2:192.168.1.5:5000:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[48])).error);
+        assertNotNull(GizliDevir.parse("gizlihat:devir:2:192.168.1.5:22:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[48])).error);
+        assertNotNull(GizliDevir.parse("gizlihat:devir:2:evil.com:5000:aa:bb:cc").error);
+        // v1.8.0 indirgeme yok: eski (yalnız X25519) devir QR'ı reddedilir
+        assertNotNull(GizliDevir.parse("gizlihat:devir:1:192.168.1.5:5000:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[16])).error);
+        // QR'da yalnız özet olmayan (uzunluğu yanlış) ML-KEM taahhüdü reddedilir
+        assertNotNull(GizliDevir.parse("gizlihat:devir:2:192.168.1.5:5000:" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[32]) + ":" + GizliCrypto.hex(new byte[32])).error);
         assertNotNull(GizliDevir.parse(null).error);
     }
     @Test public void kotuNiyetliGonderenYolGecisiYapamaz() throws Exception {

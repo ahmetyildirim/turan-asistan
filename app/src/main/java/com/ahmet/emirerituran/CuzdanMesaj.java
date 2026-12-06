@@ -24,7 +24,7 @@ final class CuzdanMesaj {
             JSONObject o = new JSONObject().put("v", 1).put("from", from).put("to", to).put("ts", ts)
                     .put("xnet", n.xmr).put("bnet", n.btc).put("echain", n.eth);
             if (xmr != null) o.put("xmr", xmr); if (btc != null) o.put("btc", btc); if (eth != null) o.put("eth", eth);
-            return o.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, addrToSign(from, to, ts, n, xmr, btc, eth))));
+            o.put("pqsig", GizliPQ.pqSign(seed, addrToSign(from, to, ts, n, xmr, btc, eth))); return o.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, addrToSign(from, to, ts, n, xmr, btc, eth))));
         } catch (Exception e) { throw new RuntimeException(e); }
     }
     static final class Addrs { String xmr, btc, eth, error; long ts; }
@@ -39,7 +39,7 @@ final class CuzdanMesaj {
         if (!sig.matches("[0-9a-f]{128}")) { r.error = "İmzasız adres mesajı reddedildi."; return r; }
         if (!mine.xmr.equals(o.optString("xnet")) || !mine.btc.equals(o.optString("bnet")) || mine.eth != o.optLong("echain", -1)) { r.error = "Adresler başka bir ağa ait."; return r; }
         String x = o.has("xmr") ? o.optString("xmr") : null, b = o.has("btc") ? o.optString("btc") : null, e = o.has("eth") ? o.optString("eth") : null;
-        if (!GizliCrypto.verify(senderPub, addrToSign(from, to, r.ts, mine, x, b, e), GizliCrypto.unhex(sig))) { r.error = "Adres mesajının imzası geçersiz (sahte)."; return r; }
+        if (!GizliCrypto.verify(senderPub, addrToSign(from, to, r.ts, mine, x, b, e), GizliCrypto.unhex(sig)) || !GizliPQ.pqCheck(senderPub, addrToSign(from, to, r.ts, mine, x, b, e), o.optString("pqsig", null))) { r.error = "Adres mesajının imzası geçersiz (sahte)."; return r; }
         if (r.ts <= 0 || r.ts > now + SKEW_MS) { r.error = "Adres mesajının zamanı geçersiz."; return r; }
         if (r.ts <= lastTs) { r.error = "Eski adres mesajı (yeniden oynatma) yok sayıldı."; return r; }
         if (x != null && !CuzdanAdres.check(CuzdanAdres.Coin.XMR, x, mine.xmr).ok) { r.error = "Monero adresi geçersiz."; return r; }
@@ -67,7 +67,7 @@ final class CuzdanMesaj {
         try {
             JSONObject o = new JSONObject().put("v", 1).put("from", from).put("to", to).put("coin", coin).put("net", net).put("txid", txid).put("amount", amountUnits).put("addr", addr).put("ts", ts);
             if (txKey != null) o.put("txkey", txKey);
-            return o.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, payToSign(from, to, coin, net, txid, amountUnits, addr, txKey, ts))));
+            o.put("pqsig", GizliPQ.pqSign(seed, payToSign(from, to, coin, net, txid, amountUnits, addr, txKey, ts))); return o.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, payToSign(from, to, coin, net, txid, amountUnits, addr, txKey, ts))));
         } catch (Exception e) { throw new RuntimeException(e); }
     }
     /** Hata yoksa null. */
@@ -79,7 +79,7 @@ final class CuzdanMesaj {
         if (!o.optString("to").equalsIgnoreCase(myId)) return "Kanıt size gönderilmemiş.";
         if (!coin.matches("XMR|BTC|ETH") || !okTxid(coin, txid) || !amount.matches("\\d{1,40}")) return "Kanıt biçimi geçersiz.";
         if (txKey != null && !txKey.matches("[0-9a-f]{64,1024}")) return "Monero işlem anahtarı biçimi geçersiz.";
-        if (!o.optString("sig").matches("[0-9a-f]{128}") || !GizliCrypto.verify(senderPub, payToSign(o.optString("from"), o.optString("to"), coin, net, txid, amount, addr, txKey, o.optLong("ts")), GizliCrypto.unhex(o.optString("sig")))) return "Ödeme kanıtının imzası geçersiz (sahte).";
+        if (!o.optString("sig").matches("[0-9a-f]{128}") || !GizliCrypto.verify(senderPub, payToSign(o.optString("from"), o.optString("to"), coin, net, txid, amount, addr, txKey, o.optLong("ts")), GizliCrypto.unhex(o.optString("sig"))) || !GizliPQ.pqCheck(senderPub, payToSign(o.optString("from"), o.optString("to"), coin, net, txid, amount, addr, txKey, o.optLong("ts")), o.optString("pqsig", null))) return "Ödeme kanıtının imzası geçersiz (sahte).";
         return null;
     }
     static byte[] reqToSign(String from, String to, String coin, String net, String amount, String addr, String memo, long ts) {
@@ -89,7 +89,7 @@ final class CuzdanMesaj {
         String from = GizliCrypto.idOf(GizliCrypto.edPublic(seed));
         try {
             return new JSONObject().put("v", 1).put("from", from).put("to", to).put("coin", coin).put("net", net).put("amount", amountUnits).put("addr", addr).put("memo", s(memo)).put("ts", ts)
-                    .put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, reqToSign(from, to, coin, net, amountUnits, addr, memo, ts))));
+                    .put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, reqToSign(from, to, coin, net, amountUnits, addr, memo, ts)))).put("pqsig", GizliPQ.pqSign(seed, reqToSign(from, to, coin, net, amountUnits, addr, memo, ts)));
         } catch (Exception e) { throw new RuntimeException(e); }
     }
     static String verifyReq(JSONObject o, byte[] senderPub, String myId, Nets mine) {
@@ -102,7 +102,7 @@ final class CuzdanMesaj {
         if (!want.equals(net)) return "İstek başka bir ağa ait.";
         CuzdanAdres.Sonuc a = CuzdanAdres.check(c, addr, c == CuzdanAdres.Coin.XMR ? mine.xmr : mine.btc);
         if (!a.ok) return "İstekteki adres geçersiz: " + a.hata;
-        if (!o.optString("sig").matches("[0-9a-f]{128}") || !GizliCrypto.verify(senderPub, reqToSign(o.optString("from"), o.optString("to"), coin, net, amount, addr, memo, o.optLong("ts")), GizliCrypto.unhex(o.optString("sig")))) return "Ödeme isteğinin imzası geçersiz (sahte).";
+        if (!o.optString("sig").matches("[0-9a-f]{128}") || !GizliCrypto.verify(senderPub, reqToSign(o.optString("from"), o.optString("to"), coin, net, amount, addr, memo, o.optLong("ts")), GizliCrypto.unhex(o.optString("sig"))) || !GizliPQ.pqCheck(senderPub, reqToSign(o.optString("from"), o.optString("to"), coin, net, amount, addr, memo, o.optLong("ts")), o.optString("pqsig", null))) return "Ödeme isteğinin imzası geçersiz (sahte).";
         try { CuzdanTutar.parse(c, new java.math.BigDecimal(amount).movePointLeft(CuzdanTutar.decimals(c)).toPlainString()); } catch (Exception e) { return "İstek tutarı geçersiz."; }
         return null;
     }

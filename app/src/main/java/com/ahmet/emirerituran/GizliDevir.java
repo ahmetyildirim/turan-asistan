@@ -21,7 +21,8 @@ import java.util.Locale;
  */
 final class GizliDevir {
     private GizliDevir() {}
-    static final String SCHEME = "gizlihat:devir:1:";
+    static final String SCHEME = "gizlihat:devir:2:";   // v1.8.0: hibrit X25519 + ML-KEM-768 (v1 QR kabul edilmez: indirgeme yok)
+    static final String SCHEME_V1 = "gizlihat:devir:1:";
     static final int MAX_CHUNK = 256 * 1024, MAX_FILES = 20000;
     static final long MAX_TOTAL = 4L * 1024 * 1024 * 1024;
     interface Confirm { boolean ok(String code) throws IOException; }
@@ -30,30 +31,33 @@ final class GizliDevir {
     interface Source { List<Entry> get() throws IOException; }
     static final class Entry { final String name; final InputStream in; Entry(String n, InputStream i) { name = n; in = i; } }
 
-    static final class Offer { String qr, ip; int port; byte[] ephPriv, ephPub, secret; String error; }
+    static final class Offer { String qr, ip; int port; byte[] ephPriv, ephPub, secret, kemHash; org.bouncycastle.crypto.AsymmetricCipherKeyPair kem; String error; }
+    /** QR: IP, port, geçici X25519 açık anahtarı, 32 bayt gizli, geçici ML-KEM-768 anahtarının SHA-384 özeti (anahtarın kendisi bağlantıda gelir). */
     static Offer makeOffer(String ip, int port) {
-        Offer o = new Offer(); byte[][] kp = GizliCrypto.xKeyPair(); o.ephPriv = kp[0]; o.ephPub = kp[1]; o.secret = GizliCrypto.rand(16); o.ip = ip; o.port = port;
-        o.qr = SCHEME + ip + ":" + port + ":" + GizliCrypto.hex(o.ephPub) + ":" + GizliCrypto.hex(o.secret); return o;
+        Offer o = new Offer(); byte[][] kp = GizliCrypto.xKeyPair(); o.ephPriv = kp[0]; o.ephPub = kp[1]; o.secret = GizliCrypto.rand(32); o.ip = ip; o.port = port;
+        o.kem = GizliPQ.kemEphemeral(); o.kemHash = GizliPQ.sha384(GizliPQ.ek(o.kem));
+        o.qr = SCHEME + ip + ":" + port + ":" + GizliCrypto.hex(o.ephPub) + ":" + GizliCrypto.hex(o.secret) + ":" + GizliCrypto.hex(o.kemHash); return o;
     }
     static Offer parse(String s) {
         Offer o = new Offer();
+        if (s != null && s.startsWith(SCHEME_V1)) { o.error = "Yeni telefondaki sürüm eski (kuantum korumasız devir). Yeni telefona da Turan Asistan 1.8.0 kurun."; return o; }
         if (s == null || !s.startsWith(SCHEME)) { o.error = "Devir QR'ı değil."; return o; }
         String[] p = s.substring(SCHEME.length()).trim().split(":");
-        if (p.length != 4 || !p[0].matches("\\d{1,3}(\\.\\d{1,3}){3}") || !p[1].matches("\\d{4,5}") || !p[2].matches("[0-9a-f]{64}") || !p[3].matches("[0-9a-f]{32}")) { o.error = "Devir QR'ı bozuk."; return o; }
+        if (p.length != 5 || !p[0].matches("\\d{1,3}(\\.\\d{1,3}){3}") || !p[1].matches("\\d{4,5}") || !p[2].matches("[0-9a-f]{64}") || !p[3].matches("[0-9a-f]{64}") || !p[4].matches("[0-9a-f]{96}")) { o.error = "Devir QR'ı bozuk."; return o; }
         try {
             InetAddress a = InetAddress.getByName(p[0]);
             if (!(a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isLoopbackAddress())) { o.error = "Yalnız yerel ağ adresine devredilebilir (bulut/İnternet yok)."; return o; }
         } catch (Exception e) { o.error = "Devir QR'ı bozuk."; return o; }
         o.ip = p[0]; o.port = Integer.parseInt(p[1]); if (o.port < 1024 || o.port > 65535) { o.error = "Devir QR'ı bozuk."; return o; }
-        o.ephPub = GizliCrypto.unhex(p[2]); o.secret = GizliCrypto.unhex(p[3]); return o;
+        o.ephPub = GizliCrypto.unhex(p[2]); o.secret = GizliCrypto.unhex(p[3]); o.kemHash = GizliCrypto.unhex(p[4]); return o;
     }
     /** Yalnız bilinen depo parçaları; yol geçişi (../, mutlak yol) imkânsız. */
     static boolean okName(String n) { return n != null && (n.equals("dek") || n.equals("db") || n.matches("files/[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}")) && !n.contains(".."); }
 
     static final class Keys { byte[] authO, authN, o2n, n2o; String code; }
-    static Keys keys(byte[] myPriv, byte[] peerPub, byte[] secret, byte[] ephNew, byte[] ephOld) {
-        byte[] sh = GizliCrypto.xAgree(myPriv, peerPub);
-        byte[] k = GizliCrypto.hkdf(sh, secret, GizliCrypto.cat("GZDEVIR1|".getBytes(StandardCharsets.US_ASCII), ephNew, ephOld), 132); GizliCrypto.wipe(sh);
+    static Keys keys(byte[] myPriv, byte[] peerPub, byte[] secret, byte[] ephNew, byte[] ephOld, byte[] kss, byte[] kemCt, byte[] kemHash) {
+        byte[] k = GizliPQ.combine(GizliCrypto.xAgree(myPriv, peerPub), kss, secret,
+                GizliCrypto.cat("GZDEVIR2|".getBytes(StandardCharsets.US_ASCII), ephNew, ephOld, kemHash, GizliPQ.sha384(kemCt)), 132);
         Keys r = new Keys(); r.authO = GizliHandshake.sl(k, 0, 32); r.authN = GizliHandshake.sl(k, 32, 32); r.o2n = GizliHandshake.sl(k, 64, 32); r.n2o = GizliHandshake.sl(k, 96, 32);
         long v = ((k[128] & 255L) << 24) | ((k[129] & 255L) << 16) | ((k[130] & 255L) << 8) | (k[131] & 255L);
         r.code = String.format(Locale.ROOT, "%03d %03d", (v % 1000000) / 1000, v % 1000); GizliCrypto.wipe(k); return r;
@@ -64,9 +68,12 @@ final class GizliDevir {
 
     /** Eski telefon (gönderen). confirm false dönerse hiçbir veri gönderilmez. Başarıyla biterse true: ancak o zaman silinir. */
     static boolean send(DataInputStream in, OutputStream o, Offer qr, Confirm confirm, Source source) throws IOException {
+        byte[] ek = GizliHandshake.readH(in, GizliPQ.KEM_PK);
+        if (!GizliCrypto.eq(GizliPQ.sha384(ek), qr.kemHash)) throw new SecurityException("ML-KEM anahtarı QR'daki özetle uyuşmuyor");
+        byte[][] ks = GizliPQ.encap(ek);
         byte[][] kp = GizliCrypto.xKeyPair();
-        GizliHandshake.writeH(o, kp[1]);
-        Keys k = keys(kp[0], qr.ephPub, qr.secret, qr.ephPub, kp[1]); GizliCrypto.wipe(kp[0]);
+        GizliHandshake.writeH(o, kp[1]); GizliHandshake.writeH(o, ks[1]);
+        Keys k = keys(kp[0], qr.ephPub, qr.secret, qr.ephPub, kp[1], ks[0], ks[1], qr.kemHash); GizliCrypto.wipe(kp[0]);
         GizliHandshake.writeH(o, k.authO);
         byte[] an = GizliHandshake.readH(in, 32);
         if (!GizliCrypto.eq(an, k.authN)) throw new SecurityException("karşı taraf QR anahtarını bilmiyor");
@@ -87,8 +94,10 @@ final class GizliDevir {
 
     /** Yeni telefon (alan). Dönen değer: alınan dosya sayısı (başarı); hata/iptalde istisna ya da -1. */
     static int receive(DataInputStream in, OutputStream o, Offer mine, Confirm confirm, Sink sink) throws IOException {
-        byte[] ephOld = GizliHandshake.readH(in, 32);
-        Keys k = keys(mine.ephPriv, ephOld, mine.secret, mine.ephPub, ephOld);
+        GizliHandshake.writeH(o, GizliPQ.ek(mine.kem));
+        byte[] ephOld = GizliHandshake.readH(in, 32); byte[] ct = GizliHandshake.readH(in, GizliPQ.KEM_CT);
+        byte[] kss = GizliPQ.decap((org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters) mine.kem.getPrivate(), ct);
+        Keys k = keys(mine.ephPriv, ephOld, mine.secret, mine.ephPub, ephOld, kss, ct, mine.kemHash);
         byte[] ao = GizliHandshake.readH(in, 32);
         if (!GizliCrypto.eq(ao, k.authO)) throw new SecurityException("bağlanan cihaz QR'ı görmemiş");
         GizliHandshake.writeH(o, k.authN);

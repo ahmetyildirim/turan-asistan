@@ -99,14 +99,14 @@ final class GizliGroup {
         return sb.toString().getBytes(StandardCharsets.US_ASCII);
     }
     static JSONObject signed(JSONObject o, byte[] seed) {
-        try { o.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, toSign(o)))); } catch (Exception ignored) {}
+        try { o.put("sig", GizliCrypto.hex(GizliCrypto.sign(seed, toSign(o)))); o.put("pqsig", GizliPQ.pqSign(seed, toSign(o))); } catch (Exception ignored) {}
         return o;
     }
     static boolean verifySig(JSONObject o, byte[] pub) {
         try {
             String sig = o.optString("sig", "");
             if (sig.length() != 128 || pub == null) return false;
-            return GizliCrypto.verify(pub, toSign(o), GizliCrypto.unhex(sig));
+            return GizliCrypto.verify(pub, toSign(o), GizliCrypto.unhex(sig)) && GizliPQ.pqCheck(pub, toSign(o), o.optString("pqsig", null));
         } catch (Exception e) { return false; }
     }
     static boolean needsSig(String op) {

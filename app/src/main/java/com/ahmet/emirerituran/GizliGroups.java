@@ -93,9 +93,9 @@ final class GizliGroups {
         try {
             if (!prio.isEmpty()) pl.put("prio", prio);
             if (drafter != null && !drafter.isEmpty()) { pl.put("drafter", drafter); if (drafterName != null) pl.put("drafterName", drafterName); }
-            if (cmd && (!prio.isEmpty() || (drafter != null && !drafter.isEmpty()))) pl.put("asig", GizliCtl.annSign(st().seed(), s.gid, mid, ts, prio, drafter, text));
+            if (cmd && (!prio.isEmpty() || (drafter != null && !drafter.isEmpty()))) { byte[] sd = st().seed(); pl.put("asig", GizliCtl.annSign(sd, s.gid, mid, ts, prio, drafter, text)); pl.put("apqsig", GizliCtl.annPqSign(sd, s.gid, mid, ts, prio, drafter, text)); GizliCrypto.wipe(sd); }
             if (fwd != null) pl.put("fwd", fwd);
-            else { pl.put("nf", nf); pl.put("sig", GizliCtl.msgSign(st().seed(), mid, ts, me(), GizliCtl.scopeGroup(s.gid), nf, text)); }
+            else { pl.put("nf", nf); byte[] sd = st().seed(); pl.put("sig", GizliCtl.msgSign(sd, mid, ts, me(), GizliCtl.scopeGroup(s.gid), nf, text)); pl.put("pqsig", GizliCtl.msgPqSign(sd, mid, ts, me(), GizliCtl.scopeGroup(s.gid), nf, text)); GizliCrypto.wipe(sd); }
         } catch (Exception ignored) {}
         JSONObject enc = GizliGroup.encryptBody(s.key, s.gid, s.epoch, mid, pl);
         JSONObject env = envMsg(GizliGroup.OP_MSG, s, mid, enc.optString("body"));
@@ -250,7 +250,7 @@ final class GizliGroups {
                     if (why != null) { sys(gid, "⚠ " + alias(sender) + " tarafından yeniden adreslenen ileti reddedildi (" + why + ")."); st().insertGMsg(env.optString("mid"), gid, 0, System.currentTimeMillis(), 2, 0, "sys", sender, GizliNet.j("text", "")); return; }
                     pt.put("text", pt.optJSONObject("fwd").optString("text")); pt.put("fwdBy", sender);
                 } else if (pt.has("sig")) {
-                    if (!GizliCtl.msgVerify(sender, env.optString("mid"), pt.optLong("ts"), GizliCtl.scopeGroup(gid), pt.optBoolean("nf"), pt.optString("text"), pt.optString("sig"))) { pt.remove("sig"); pt.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez."); }
+                    if (!GizliCtl.msgVerify(sender, env.optString("mid"), pt.optLong("ts"), GizliCtl.scopeGroup(gid), pt.optBoolean("nf"), pt.optString("text"), pt.optString("sig"), pt.optString("pqsig", null))) { pt.remove("sig"); pt.remove("pqsig"); pt.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez."); }
                 }
             } catch (Exception e) { return; }
             String kind = GizliGroup.OP_VOICE.equals(op) ? "v" : "t";

@@ -149,7 +149,7 @@ public class CuzdanCekirdekTest {
         assertNull("yanlış PIN", CuzdanKasa.open(blob, dev, "123457", null));
         assertNull("başka cihaz", CuzdanKasa.open(blob, GizliCrypto.rand(32), "123456", null));
         byte[] t = blob.clone(); t[t.length - 1] ^= 1; assertNull("değiştirilmiş", CuzdanKasa.open(t, dev, "123456", null));
-        byte[] pk = CuzdanKasa.pinKey("123456", CuzdanKasa.salt(blob));
+        byte[] pk = CuzdanKasa.pinKeyFor(blob, "123456"); assertTrue("v1.8.0 kasa Argon2id (GZK2)", CuzdanKasa.isV2(blob));
         assertArrayEquals("biyometriyle açılan PIN anahtarı", secret, CuzdanKasa.open(blob, dev, null, pk));
         assertFalse("düz metin tohum zarfta görünmez", GizliCrypto.hex(blob).contains(GizliCrypto.hex(secret).substring(0, 16)));
         try { CuzdanKasa.seal(secret, dev, "12"); fail(); } catch (IllegalArgumentException ok) {}

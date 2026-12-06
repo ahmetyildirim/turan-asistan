@@ -84,7 +84,12 @@ final class GizliNet {
     final GizliGroups groups;
 
     static synchronized GizliNet get(Context c) { if (inst == null) inst = new GizliNet(c.getApplicationContext()); return inst; }
-    private GizliNet(Context c) { ctx = c; call = new GizliCall(this); groups = new GizliGroups(this); GizliTor.get(c).setListener(() -> { emit("tor", tor().status()); GizliService.update(ctx); }); }
+    private GizliNet(Context c) { ctx = c;
+        GizliPQ.pins = new GizliPQ.Pins() { // v1.8.0: sabitlenmiş kişi PQ anahtarları
+            public byte[] dsa(byte[] p) { return GizliStore.get(ctx).pqDsa(p); }
+            public byte[] commit(byte[] p) { return GizliStore.get(ctx).pqCommit(p); }
+        };
+        call = new GizliCall(this); groups = new GizliGroups(this); GizliTor.get(c).setListener(() -> { emit("tor", tor().status()); GizliService.update(ctx); }); }
     GizliStore st() { return GizliStore.get(ctx); }
     GizliTor tor() { return GizliTor.get(ctx); }
 
@@ -308,9 +313,12 @@ final class GizliNet {
         boolean has(String c) { Set<String> x = caps; return x != null && x.contains(c); }
         /** v1.5.1: devre dönemi (SOCKS yalıtım adı) ve bağlantının başladığı an; canlılık: yanıt beklenen ilk gönderim + son yoklama. */
         final int ep; final long connStart; volatile long awaitSince = 0, probeAt = 0; volatile int bulk = 0;
-        Session(GizliStore.Contact k, boolean outgoing, InputStream in, OutputStream out, Closeable sock, byte[] txk, byte[] rxk, int ep, long connStart) {
-            this.ep = ep; this.connStart = connStart;
-            this.k = k; this.outgoing = outgoing; this.in = new DataInputStream(in); this.out = out; this.sock = sock; tx = new GizliCrypto.Aead(txk); rx = new GizliCrypto.Aead(rxk);
+        /** v1.8.0: hibrit (X25519+ML-KEM-768, Ed25519+ML-DSA-65) el sıkışmasıyla kurulduysa true; false = "kuantum korumasız" (eski sürüm). */
+        final boolean pq;
+        Session(GizliStore.Contact k, boolean outgoing, InputStream in, OutputStream out, Closeable sock, byte[] txk, byte[] rxk, int ep, long connStart) { this(k, outgoing, in, out, sock, txk, rxk, ep, connStart, false); }
+        Session(GizliStore.Contact k, boolean outgoing, InputStream in, OutputStream out, Closeable sock, byte[] txk, byte[] rxk, int ep, long connStart, boolean pq) {
+            this.ep = ep; this.connStart = connStart; this.pq = pq;
+            this.k = k; this.outgoing = outgoing; this.in = new DataInputStream(in); this.out = out; this.sock = sock; tx = new GizliCrypto.Aead(txk, pq); rx = new GizliCrypto.Aead(rxk, pq);
         }
         void send(int type, byte[] payload) throws IOException {
             if (!alive) throw new IOException("oturum kapalı");
@@ -424,19 +432,22 @@ final class GizliNet {
             DataInputStream in = new DataInputStream(s.getInputStream()); OutputStream o = s.getOutputStream();
             String[] via = kapiDial(k); // v1.6.0: iç hat / davet kapısı / kimlik onion'ı
             socks5(in, o, via[0] + ".onion", 80, socksUser(k.id, ep));
-            byte[] seed = st().seed(); byte[] me = GizliCrypto.edPublic(seed);
-            byte[][] eph = GizliCrypto.xKeyPair(); byte[] nA = GizliCrypto.rand(16);
-            byte[] m1 = GizliCrypto.cat(MAGIC, me, eph[1], nA); writeH(o, m1);
-            byte[] m2 = readH(in, 144);
-            byte[] edB = sl(m2, 0, 32), ephB = sl(m2, 32, 32), nB = sl(m2, 64, 16), sigB = sl(m2, 80, 64);
-            if (!GizliCrypto.eq(edB, k.pub)) throw new SecurityException("kimlik uyuşmuyor");
-            if (!GizliCrypto.verify(edB, GizliCrypto.cat("GZ1|R".getBytes(StandardCharsets.US_ASCII), m1, sl(m2, 0, 80)), sigB)) throw new SecurityException("imza geçersiz");
-            writeH(o, GizliCrypto.sign(seed, GizliCrypto.cat("GZ1|I".getBytes(StandardCharsets.US_ASCII), m1, m2)));
+            byte[] seed = st().seed();
+            GizliPQ.Result r;
+            try {
+                if (!legacyNow(k)) {
+                    try { r = GizliPQ.initiator(in, o, seed, k.pub, "GZ1"); }
+                    catch (GizliPQ.LegacyPeer lp) {
+                        // v1.8.0 indirgeme koruması: PQ'su bilinen kişiye asla v1 ile düşülmez
+                        if (GizliPQ.pqKnown(k.pub)) { pqDowngrade(k); throw new SecurityException("indirgeme reddedildi"); }
+                        legacyUntil.put(k.id, System.currentTimeMillis() + LEGACY_MS); throw lp;
+                    }
+                } else r = v1Initiator(in, o, seed, k.pub);
+            } finally { GizliCrypto.wipe(seed); }
             if (via[1] != null) { writeH(o, GizliCrypto.unhex(via[1])); kapiTokenUsed(k); } // kapıdan girerken tek kullanımlık jeton
-            byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephB), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), me, edB), 64);
-            GizliCrypto.wipe(eph[0]); GizliCrypto.wipe(seed);
+            pqAfter(k, r);
             s.setSoTimeout(0);
-            final Session ss = new Session(k, true, in, o, s, sl(keys, 0, 32), sl(keys, 32, 32), ep, t0); GizliCrypto.wipe(keys);
+            final Session ss = new Session(k, true, in, o, s, r.tx, r.rx, ep, t0, !r.legacy); GizliCrypto.wipe(r.tx); GizliCrypto.wipe(r.rx);
             dlog("connect ms=" + (System.currentTimeMillis() - t0) + " ep=" + ep);
             addSession(ss);
             new Thread(ss::readLoop, "gz-rx").start();
@@ -449,31 +460,76 @@ final class GizliNet {
     }
     static final class DialAborted extends IOException { DialAborted() { super("deneme yenileniyor"); } }
 
+    // ---------- v1.8.0 hibrit PQ: eski sürüm uyumu ve indirgeme koruması ----------
+    static final long LEGACY_MS = 10 * 60 * 1000L;
+    final Map<Long, Long> legacyUntil = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Yalnız PQ'su hiç görülmemiş ve az önce v2'ye yanıt vermemiş (eski sürüm) kişi için v1. */
+    boolean legacyNow(GizliStore.Contact k) { Long u = legacyUntil.get(k.id); return u != null && u > System.currentTimeMillis() && !GizliPQ.pqKnown(k.pub); }
+    private void pqDowngrade(GizliStore.Contact k) {
+        sysMsg(k, "⚠️ Kuantum korumasız (eski) bağlantı girişimi REDDEDİLDİ: bu kişi daha önce kuantum dirençli bağlandı. Saldırı olabilir; güvenlik numarasını ayrı kanaldan doğrulayın.");
+        emit("contacts", null);
+    }
+    /** El sıkışma sonrası: PQ anahtarlarını sabitle ya da "kuantum korumasız" uyarısını (kişi başına bir kez) göster. */
+    private void pqAfter(GizliStore.Contact k, GizliPQ.Result r) {
+        if (k == null) return;
+        if (!r.legacy) { st().pqPin(k.pub, r.peerDsa, r.peerKem); legacyUntil.remove(k.id); }
+        else if (st().pqWarnOnce(k.pub)) sysMsg(k, "⚠️ Bu kişi eski sürüm kullanıyor: bağlantı " + GizliPQ.WARN + " (yalnız X25519/Ed25519). Kişiden Turan Asistan 1.8.0'a güncellemesini isteyin.");
+    }
+    static GizliPQ.Result v1Initiator(DataInputStream in, OutputStream o, byte[] seed, byte[] expect) throws IOException {
+        byte[] me = GizliCrypto.edPublic(seed);
+        byte[][] eph = GizliCrypto.xKeyPair(); byte[] nA = GizliCrypto.rand(16);
+        byte[] m1 = GizliCrypto.cat(MAGIC, me, eph[1], nA); writeH(o, m1);
+        byte[] m2 = readH(in, 144);
+        byte[] edB = sl(m2, 0, 32), ephB = sl(m2, 32, 32), nB = sl(m2, 64, 16), sigB = sl(m2, 80, 64);
+        if (!GizliCrypto.eq(edB, expect)) throw new SecurityException("kimlik uyuşmuyor");
+        if (!GizliCrypto.verify(edB, GizliCrypto.cat("GZ1|R".getBytes(StandardCharsets.US_ASCII), m1, sl(m2, 0, 80)), sigB)) throw new SecurityException("imza geçersiz");
+        writeH(o, GizliCrypto.sign(seed, GizliCrypto.cat("GZ1|I".getBytes(StandardCharsets.US_ASCII), m1, m2)));
+        byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephB), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), me, edB), 64);
+        GizliCrypto.wipe(eph[0]);
+        GizliPQ.Result r = new GizliPQ.Result(); r.legacy = true; r.peer = edB; r.tx = sl(keys, 0, 32); r.rx = sl(keys, 32, 32); GizliCrypto.wipe(keys); return r;
+    }
+    static GizliPQ.Result v1Responder(byte[] m1, DataInputStream in, OutputStream o, byte[] seed) throws IOException {
+        for (int i = 0; i < 4; i++) if (m1[i] != MAGIC[i]) throw new IOException("sürüm");
+        byte[] edA = sl(m1, 4, 32), ephA = sl(m1, 36, 32), nA = sl(m1, 68, 16);
+        byte[] me = GizliCrypto.edPublic(seed);
+        if (GizliCrypto.eq(edA, me)) throw new IOException("kendine bağlantı");
+        byte[][] eph = GizliCrypto.xKeyPair(); byte[] nB = GizliCrypto.rand(16);
+        byte[] body = GizliCrypto.cat(me, eph[1], nB);
+        byte[] m2 = GizliCrypto.cat(body, GizliCrypto.sign(seed, GizliCrypto.cat("GZ1|R".getBytes(StandardCharsets.US_ASCII), m1, body))); writeH(o, m2);
+        byte[] sigA = readH(in, 64);
+        if (!GizliCrypto.verify(edA, GizliCrypto.cat("GZ1|I".getBytes(StandardCharsets.US_ASCII), m1, m2), sigA)) throw new SecurityException("imza geçersiz");
+        byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephA), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), edA, me), 64);
+        GizliCrypto.wipe(eph[0]);
+        GizliPQ.Result r = new GizliPQ.Result(); r.legacy = true; r.peer = edA; r.tx = sl(keys, 32, 32); r.rx = sl(keys, 0, 32); GizliCrypto.wipe(keys); return r;
+    }
+
     private void incoming(LocalSocket c) { incoming(c, false); }
     private void incoming(LocalSocket c, boolean door) {
         try {
             c.setSoTimeout(60000);
             DataInputStream in = new DataInputStream(c.getInputStream()); OutputStream o = c.getOutputStream();
-            byte[] m1 = readH(in, 84);
-            for (int i = 0; i < 4; i++) if (m1[i] != MAGIC[i]) throw new IOException("sürüm");
-            byte[] edA = sl(m1, 4, 32), ephA = sl(m1, 36, 32), nA = sl(m1, 68, 16);
+            int n1 = in.readUnsignedShort();
+            if (n1 != 84 && n1 != GizliPQ.M1) throw new IOException("el sıkışma");
+            byte[] m1 = new byte[n1]; in.readFully(m1);
             byte[] seed = st().seed(); byte[] me = GizliCrypto.edPublic(seed);
-            if (GizliCrypto.eq(edA, me)) throw new IOException("kendine bağlantı");
+            GizliPQ.Result r;
+            try {
+                if (n1 == GizliPQ.M1) r = GizliPQ.responder(m1, in, o, seed, p -> { GizliStore.Contact x = st().byPub(p); return x == null || !"blocked".equals(x.state); }, "GZ1");
+                else {
+                    byte[] edA0 = sl(m1, 4, 32);
+                    // v1.8.0 indirgeme koruması: PQ anahtarı sabit (ya da davetle taahhüt edilmiş) kişiden eski el sıkışma kabul edilmez
+                    if (GizliPQ.pqKnown(edA0)) { GizliStore.Contact x = st().byPub(edA0); if (x != null) pqDowngrade(x); throw new SecurityException("indirgeme reddedildi"); }
+                    r = v1Responder(m1, in, o, seed);
+                }
+            } finally { GizliCrypto.wipe(seed); }
+            byte[] edA = r.peer;
             GizliStore.Contact k = st().byPub(edA);
             if (k != null && "blocked".equals(k.state)) throw new IOException("engelli");
-            byte[][] eph = GizliCrypto.xKeyPair(); byte[] nB = GizliCrypto.rand(16);
-            byte[] body = GizliCrypto.cat(me, eph[1], nB);
-            byte[] sigB = GizliCrypto.sign(seed, GizliCrypto.cat("GZ1|R".getBytes(StandardCharsets.US_ASCII), m1, body));
-            byte[] m2 = GizliCrypto.cat(body, sigB); writeH(o, m2);
-            byte[] sigA = readH(in, 64);
-            if (!GizliCrypto.verify(edA, GizliCrypto.cat("GZ1|I".getBytes(StandardCharsets.US_ASCII), m1, m2), sigA)) throw new SecurityException("imza geçersiz");
             boolean invited = false;
             if (door) {
                 byte[] tok = readH(in, 16);
                 if (k == null) { if (!kapiConsume(GizliCrypto.hex(tok))) throw new SecurityException("davet geçersiz"); invited = true; }
             } else if (k == null && kapi().optBoolean("on")) throw new SecurityException("KAPI açık: yabancılar yalnız davetle");
-            byte[] keys = GizliCrypto.hkdf(GizliCrypto.xAgree(eph[0], ephA), GizliCrypto.cat(nA, nB), GizliCrypto.cat("gizli-hat-v1".getBytes(StandardCharsets.US_ASCII), edA, me), 64);
-            GizliCrypto.wipe(eph[0]); GizliCrypto.wipe(seed);
             if (k == null) {
                 int pending = 0; for (GizliStore.Contact x : st().contacts()) if ("in".equals(x.state)) pending++;
                 if (pending >= 30) throw new IOException("çok fazla istek");
@@ -491,8 +547,9 @@ final class GizliNet {
                 // Biz eklemiştik, o da bize bağlandı → karşılıklı
                 k.state = "ok"; k.pendAccept = true; st().updContact(k); sysMsg(k, "Bağlantı kuruldu. Güvenlik numarasını karşı tarafla ayrı bir kanaldan doğrulayın."); emit("contacts", null);
             }
+            pqAfter(k, r);
             c.setSoTimeout(0);
-            final Session ss = new Session(k, false, in, o, c, sl(keys, 32, 32), sl(keys, 0, 32), epoch, System.currentTimeMillis()); GizliCrypto.wipe(keys);
+            final Session ss = new Session(k, false, in, o, c, r.tx, r.rx, epoch, System.currentTimeMillis(), !r.legacy); GizliCrypto.wipe(r.tx); GizliCrypto.wipe(r.rx);
             addSession(ss);
             new Thread(ss::readLoop, "gz-rx").start();
             onSession(ss);
@@ -568,7 +625,7 @@ final class GizliNet {
             if ("t".equals(m.kind)) {
                 JSONObject mo = j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl);
                 try {
-                    if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); }
+                    if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); if (m.body.has("pqsig")) mo.put("pqsig", m.body.optString("pqsig")); }
                     if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd"));
                     if (m.body.has("aig")) mo.put("aig", GizliAig.tag(m.body.optJSONObject("aig").optString("role")));
                 } catch (Exception ignored) {}
@@ -627,8 +684,8 @@ final class GizliNet {
             body = j("text", f.optString("text"), "sent", o.optLong("ts"), "fwd", f, "fwdBy", GizliCrypto.idOf(k.pub));
         } else if (o.has("sig")) {
             boolean nf = o.optBoolean("nf");
-            boolean ok = GizliCtl.msgVerify(GizliCrypto.idOf(k.pub), mid, o.optLong("ts"), myId(), nf, text, o.optString("sig"));
-            if (ok) { body.put("sig", o.optString("sig")); body.put("nf", nf); }
+            boolean ok = GizliCtl.msgVerify(GizliCrypto.idOf(k.pub), mid, o.optLong("ts"), myId(), nf, text, o.optString("sig"), o.optString("pqsig", null));
+            if (ok) { body.put("sig", o.optString("sig")); body.put("nf", nf); if (o.has("pqsig")) body.put("pqsig", o.optString("pqsig")); }
             else body.put("warn", "İleti imzası doğrulanamadı; yeniden adreslenemez.");
         }
         JSONObject ag = GizliAig.sanitize(o.optJSONObject("aig")); if (ag != null) body.put("aig", ag);
@@ -724,7 +781,14 @@ final class GizliNet {
             s.connect(new InetSocketAddress(ip, port), 5000); s.setSoTimeout(20000); s.setTcpNoDelay(true);
             DataInputStream in = new DataInputStream(s.getInputStream()); OutputStream o = s.getOutputStream();
             byte[] seed = st().seed();
-            GizliHandshake.Result r; try { r = GizliHandshake.initiator(in, o, seed, k.pub, GizliYakin.DOMAIN); } finally { GizliCrypto.wipe(seed); }
+            GizliPQ.Result r;
+            try {
+                if (!legacyNow(k)) {
+                    try { r = GizliPQ.initiator(in, o, seed, k.pub, GizliYakin.DOMAIN); }
+                    catch (GizliPQ.LegacyPeer lp) { if (GizliPQ.pqKnown(k.pub)) { pqDowngrade(k); throw new SecurityException("indirgeme reddedildi"); } legacyUntil.put(k.id, System.currentTimeMillis() + LEGACY_MS); throw lp; }
+                } else r = GizliHandshake.asPQ(GizliHandshake.initiator(in, o, seed, k.pub, GizliYakin.DOMAIN));
+            } finally { GizliCrypto.wipe(seed); }
+            pqAfter(k, r);
             s.setSoTimeout(0); yakinSession(k, true, in, o, s, r);
         } catch (Exception e) { try { s.close(); } catch (Exception ignored) {} dlog("yakin out " + e.getMessage()); }
     }
@@ -734,14 +798,26 @@ final class GizliNet {
             c.setSoTimeout(20000);
             DataInputStream in = new DataInputStream(c.getInputStream()); OutputStream o = c.getOutputStream();
             byte[] seed = st().seed();
-            GizliHandshake.Result r; try { r = GizliHandshake.responder(in, o, seed, p -> { GizliStore.Contact x = st().byPub(p); return x != null && "ok".equals(x.state); }, GizliYakin.DOMAIN); } finally { GizliCrypto.wipe(seed); }
+            GizliPQ.Allow allow = p -> { GizliStore.Contact x = st().byPub(p); return x != null && "ok".equals(x.state); };
+            GizliPQ.Result r;
+            try {
+                int n1 = in.readUnsignedShort(); if (n1 != 84 && n1 != GizliPQ.M1) throw new IOException("el sıkışma");
+                byte[] m1 = new byte[n1]; in.readFully(m1);
+                if (n1 == GizliPQ.M1) r = GizliPQ.responder(m1, in, o, seed, allow, GizliYakin.DOMAIN);
+                else {
+                    byte[] edA0 = sl(m1, 4, 32);
+                    if (GizliPQ.pqKnown(edA0)) { GizliStore.Contact x = st().byPub(edA0); if (x != null) pqDowngrade(x); throw new SecurityException("indirgeme reddedildi"); }
+                    r = GizliHandshake.asPQ(GizliHandshake.responder(m1, in, o, seed, allow::ok, GizliYakin.DOMAIN));
+                }
+            } finally { GizliCrypto.wipe(seed); }
             GizliStore.Contact k = st().byPub(r.peer); if (k == null) { c.close(); return; }
+            pqAfter(k, r);
             c.setSoTimeout(0); yakinSession(k, false, in, o, c, r);
         } catch (Exception e) { try { c.close(); } catch (Exception ignored) {} }
     }
-    private void yakinSession(GizliStore.Contact k, boolean out, DataInputStream in, OutputStream o, Socket sock, GizliHandshake.Result r) throws IOException {
+    private void yakinSession(GizliStore.Contact k, boolean out, DataInputStream in, OutputStream o, Socket sock, GizliPQ.Result r) throws IOException {
         if (online(k.id)) { sock.close(); return; } // Tor oturumu varsa ona dokunma
-        final Session ss = new Session(k, out, in, o, sock, r.tx, r.rx, epoch, System.currentTimeMillis()); ss.near = true;
+        final Session ss = new Session(k, out, in, o, sock, r.tx, r.rx, epoch, System.currentTimeMillis(), !r.legacy); ss.near = true;
         GizliCrypto.wipe(r.tx); GizliCrypto.wipe(r.rx);
         addSession(ss); new Thread(ss::readLoop, "gz-y-rx").start(); onSession(ss);
         emit("yakin", yakinStatus());
@@ -860,6 +936,7 @@ final class GizliNet {
         if (GizliCrypto.eq(v.pub, st().myPub())) return j("ok", false, "error", "Bu sizin kendi davetiniz.");
         GizliStore.Contact k = st().byPub(v.pub);
         if (k != null && "blocked".equals(k.state)) return j("ok", false, "error", "Bu kişi engelli.");
+        if (v.pqc != null) st().pqPinCommit(v.pub, v.pqc); // v1.8.0: bağlantıda PQ anahtarları bu taahhüde uymalı
         if (k == null) { k = st().addContact(v.pub, alias == null || alias.trim().isEmpty() ? null : alias.trim(), "out"); k.pendAccept = false; st().updContact(k); sysMsg(k, "Davetle eklendi (KAPI). Bağlantı kurulunca karşı taraf size ayrı bir iç hat verir."); }
         synchronized (kapiLock) { JSONObject kp = kapi(); try { kp.getJSONObject("doors").put(GizliCrypto.hex(v.pub), j("door", v.door, "token", v.token)); } catch (Exception ignored) {} kapiSave(kp); }
         kick(k.id); emit("contacts", null);
@@ -927,14 +1004,14 @@ final class GizliNet {
             if (m.body.has("cancelled") && !"c".equals(m.kind)) continue;
             if ("t".equals(m.kind)) {
                 JSONObject mo = j("mid", m.mid, "ts", m.ts, "text", m.body.optString("text"), "ttl", m.ttl);
-                try { if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); } if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd")); if (m.body.has("aig")) mo.put("aig", GizliAig.tag(m.body.optJSONObject("aig").optString("role"))); } catch (Exception ignored) {}
+                try { if (m.body.has("sig")) { mo.put("sig", m.body.optString("sig")); mo.put("nf", m.body.optBoolean("nf")); if (m.body.has("pqsig")) mo.put("pqsig", m.body.optString("pqsig")); } if (m.body.has("fwd")) mo.put("fwd", m.body.optJSONObject("fwd")); if (m.body.has("aig")) mo.put("aig", GizliAig.tag(m.body.optJSONObject("aig").optString("role"))); } catch (Exception ignored) {}
                 msgs.put(mo); ids.add(m.id);
             } else if ("c".equals(m.kind) && m.body.optJSONObject("env") != null) { ctls.put(m.body.optJSONObject("env")); ids.add(m.id); }
             else if ("f".equals(m.kind)) files++;
         }
         if (msgs.length() == 0 && ctls.length() == 0) return files > 0 ? "Kuyrukta yalnız dosya var; dosyalar kurye paketine girmez (Tor ile gider)." : "Bu kişiye bekleyen giden ileti yok.";
         long now = System.currentTimeMillis();
-        byte[] pkg = GizliCourier.build(st().seed(), k.pub, j("msgs", msgs, "ctls", ctls), now);
+        byte[] pkg = GizliCourier.build(st().seed(), k.pub, st().pqKem(k.pub), j("msgs", msgs, "ctls", ctls), now);
         if (pkg.length > GizliCourier.MAX_BYTES) return "Paket çok büyük.";
         for (Long id : ids) { GizliStore.Msg m = st().msg(id); if (m != null) { try { m.body.put("courier", now); } catch (Exception ignored) {} st().updateBody(id, m.body); } }
         emit("msgs", j("cid", cid));
@@ -947,6 +1024,7 @@ final class GizliNet {
         if (r.error != null) return j("ok", false, "text", r.error);
         GizliStore.Contact k = contactById(r.from);
         if (k == null) return j("ok", false, "text", "Gönderen bulunamadı.");
+        if (r.warn != null) sysMsg(k, "⚠️ " + r.warn);
         seen.add(r.pid);
         if (seen.size() > 500) { java.util.Iterator<String> it = seen.iterator(); while (seen.size() > 500 && it.hasNext()) { it.next(); it.remove(); } }
         GizliStore.prefs(ctx).edit().putStringSet("kuryePids", seen).apply();
@@ -1275,7 +1353,7 @@ final class GizliNet {
         try {
             if (aig != null) b.put("aig", aig);
             if (fwd != null) b.put("fwd", fwd);
-            else { b.put("nf", nf); b.put("sig", GizliCtl.msgSign(st().seed(), mid, now, myId(), GizliCrypto.idOf(k.pub), nf, text)); }
+            else { b.put("nf", nf); byte[] sd = st().seed(); b.put("sig", GizliCtl.msgSign(sd, mid, now, myId(), GizliCrypto.idOf(k.pub), nf, text)); b.put("pqsig", GizliCtl.msgPqSign(sd, mid, now, myId(), GizliCrypto.idOf(k.pub), nf, text)); GizliCrypto.wipe(sd); }
         } catch (Exception ignored) {}
         long id = st().insertMsg(mid, cid, 1, now, 0, k.ttl, "t", b);
         kick(cid);
