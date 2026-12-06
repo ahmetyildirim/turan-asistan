@@ -7,7 +7,10 @@ Bu dosyanın kimliği uygulamaya gömülüdür ve **asla değişmemelidir**:
 |---|---|
 | Klasör “Turan Asistan Güncelleme” | `12c3jsyDZ0yDZmKi7YlxpWyNSr-1-Sot3` |
 | Manifest `turan-guncelleme.json` (SABİT) | `1UwPuURLi9EZehR3Tya0xM3nF6BNi0V86` |
-| v1.8.0 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub; hibrit kuantum direnci, K-1 düzeltmesi, güvenlik denetimi, YALNIZ TEST AĞI) 150113674 bayt sha256 `7f75fcde7ab686e91641ff33cd3fdb45d51e48944f28954a91b44aa3cdc4c000` sha384 `e2b3283fad830f1fb583ebca6206f8bedddffa18881fa5f775e880d9978d4b54b0e5c921472774dfb6b43176affbafe7` | [turan-asistan-1.8.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0-arm64.apk) |
+| v1.8.1 arm64 APK (güncelleyicinin indirdiği – güncel; GitHub; GERÇEK PARA, yalnız ana ağlar: BTC, XMR, ETH L1, SOL; test ağları kaldırıldı) 150119630 bayt sha256 `e1231525e2763ace85b68a27de685b138a9c96c3bc473136a75345504340eece` sha384 `740668a84f9b63785425da523ea0cafffb119899b86d3a8148f232098364f643bcd917bce321fe9ba546779dfd6c7938` | [turan-asistan-1.8.1-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.1/turan-asistan-1.8.1-arm64.apk) |
+| v1.8.1 tam APK (elle kurulum için; GitHub) 285449777 bayt sha256 `3da4e7582983023b3da2a8f678b75894b0ee4758327ff20cb79c9db64f03495f` | [turan-asistan-1.8.1.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.1/turan-asistan-1.8.1.apk) |
+| v1.8.1 Linux AppImage (x86_64, manifeste GİRMEZ) 99055182 bayt sha256 `0f706c66d35ba106de8e6164c67d32b81470712406d49dbab8ae108145181257` | `1Cy_y5od1N0kcUExh5wUQfnkxrqP1I7e7` |
+| v1.8.0 arm64 APK (önceki; GitHub; hibrit kuantum direnci, K-1 düzeltmesi, güvenlik denetimi, YALNIZ TEST AĞI) 150113674 bayt sha256 `7f75fcde7ab686e91641ff33cd3fdb45d51e48944f28954a91b44aa3cdc4c000` sha384 `e2b3283fad830f1fb583ebca6206f8bedddffa18881fa5f775e880d9978d4b54b0e5c921472774dfb6b43176affbafe7` | [turan-asistan-1.8.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0-arm64.apk) |
 | v1.8.0 tam APK (elle kurulum için; GitHub) 285432153 bayt sha256 `7b8ca2ecce848fa551f815e7e3a8eddee254458f080731798dfe02c5ab6fb6c7` | [turan-asistan-1.8.0.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0.apk) |
 | v1.8.0 Linux AppImage (x86_64, manifeste GİRMEZ) 99051086 bayt sha256 `521d9b2271cb4f576fa7c4b5fe443164c26e67cbaf8c8d151d3e0f3896d04899` | `1Ezv3KXagUlGq6BlwRPtFcQK9G6ML-pj6` |
 | v1.7.0 arm64 APK (önceki; GitHub; gizli cüzdan, YALNIZ TEST AĞI) sha256 `e9db550da5b9a561e94d68a21b26a038aa12ef5f2d07d37bd67ab489086ecc65` | [turan-asistan-1.7.0-arm64.apk](https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.7.0/turan-asistan-1.7.0-arm64.apk) |
@@ -51,9 +54,9 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 
 ## Manifest biçimi
 ```json
-{ "versionCode": 19, "versionName": "1.8.0",
-  "apkUrl": "https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.0/turan-asistan-1.8.0-arm64.apk",
-  "size": 150113674, "sha256": "<apk sha256>", "sha384": "<apk sha384>",
+{ "versionCode": 20, "versionName": "1.8.1",
+  "apkUrl": "https://github.com/ahmetyildirim/turan-asistan/releases/download/v1.8.1/turan-asistan-1.8.1-arm64.apk",
+  "size": 150119630, "sha256": "<apk sha256>", "sha384": "<apk sha384>",
   "notes": "• Yenilik 1\n• Yenilik 2",
   "msig": { "ed": "<ed25519 imzası, hex>", "slh": "<SLH-DSA-SHA2-256s imzası, base64>" } }
 ```
@@ -105,11 +108,17 @@ Klasöre sonradan eklenen her dosya bu erişimi devralır; her sürümde ayrıca
 - Kutuda FUSE yoktur: test `APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a … --no-sandbox` ile yapılır. `TURAN_SCREENSHOT=/yol.png TURAN_QUIT=1` ortam değişkenleri ekran görüntüsü alıp çıkar; `TURAN_DEBUG=1` tüm web konsolunu yazar (hatalar her zaman yazılır).
 - İmza yoktur (AppImage imzası gerekmez); güncelleyici yoktur.
 
+## 1.8.1 notu (cüzdan ANA AĞ, GERÇEK PARA; t111u / t114u)
+- Gizli cüzdan artık yalnız ana ağlarda çalışır: Bitcoin, Monero, Ethereum L1 (chainId 1), Solana mainnet-beta (Phantom yolu). Test ağları (stagenet, testnet/signet, Sepolia) ve L2 (Arbitrum, X Layer) kaldırıldı. Göç: eski test bakiyeleri/geçmişi ve kişilerin test adresleri silinir; tohum ve PIN aynı kalır.
+- Onay ekranı ağ, tam adres, tutar, ücret ve toplamı gösterir. Adres sağlamaları ve ücret üst sınırları vardır. Geri yüklemede Monero tarama başlangıcı (yükseklik veya tarih; boş = 3.700.000; yeni cüzdan 3.800.000) girilebilir.
+- Denetim: `docs/guvenlik-denetimi-1.8.1.md` — kritik/yüksek yok; A-1 (SOL belirsiz gönderim) ve A-2 (ETH bakiye/gaz sırası) düzeltildi. 1.8.0 PQ ve diğer sertleştirmeler duruyor.
+- Manifest 1.8.1 / vc 20, `apkUrl` GitHub v1.8.1 arm64; `check-update.sh` sha256+sha384+imza+sertifika geçti (`ed25519=true slhdsa=true`). AppImage Drive `1Cy_y5od1N0kcUExh5wUQfnkxrqP1I7e7` (anonim indirme sha256 doğrulandı). APK'lar bu adımda Drive'a yüklenmedi.
+
 ## 1.8.0 notu (kuantum direnci + denetim, t109u)
 - Hibrit PQ: X25519+ML-KEM-768, Ed25519+ML-DSA-65, manifest Ed25519+SLH-DSA-SHA2-256s, Argon2id, oturum içi anahtar yenileme, indirgeme koruması. Kütüphane: BouncyCastle 1.87. Ayrıntı: `docs/guvenlik-denetimi-1.8.0.md`.
 - **K-1 (KRİTİK, 1.7.0):** Yakın muhabere sıfır anahtarla şifreleniyordu; düzeltildi. 1.7.0 kullanıcıları hemen güncellemeli.
 - Manifest 1.8.0 / vc 19, `apkUrl` GitHub v1.8.0 arm64; `check-update.sh` sha256+sha384+imza+sertifika geçti (`ed25519=true slhdsa=true`). AppImage Drive `1Ezv3KXagUlGq6BlwRPtFcQK9G6ML-pj6` (anonim indirme sha256 doğrulandı). APK'lar bu adımda Drive'a yüklenmedi.
-- Cüzdan hâlâ **YALNIZ TEST AĞI**.
+- Cüzdan bu sürümde **YALNIZ TEST AĞI** idi (1.8.1'de ana ağa alındı).
 
 ## 1.5.4 notu (TUR-9)
 - 1.5.3 arm64 APK'sı `-Pslim` (R8) ile derlendiğinde sherpa-onnx sınıfları yeniden adlandırıldı; yerel kod `OfflineTtsModelConfig`'i bulamayıp açılışta SIGABRT verdi. Tam APK etkilenmedi.
