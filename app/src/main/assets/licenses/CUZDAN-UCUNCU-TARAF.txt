@@ -1,0 +1,4 @@
+BDK (bitcoindevkit) bdk-android 3.1.1 — MIT veya Apache-2.0 (çift lisans). https://github.com/bitcoindevkit/bdk-ffi
+JNA 5.18.1 — Apache-2.0 / LGPL-2.1 (çift). Kotlin stdlib 2.3.10 — Apache-2.0.
+BouncyCastle 1.72 — MIT benzeri Bouncy Castle lisansı.
+monerujo v4.1.7 — Apache-2.0 (monerujo/LICENSE), Monero BSD-3 (monerujo/MONERO-LICENSE).

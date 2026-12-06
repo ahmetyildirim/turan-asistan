@@ -99,6 +99,9 @@ dependencies {
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     // v1.7.0 gizli cüzdan (YALNIZ TESTNET): Bitcoin = BDK Android 3.1.1 (JVM testleri bdk-jvm 3.1.1 ile aynı API) (Electrum, Tor SOCKS5 üzerinden). JNA zaten yukarıda (5.18.1).
     implementation('org.bitcoindevkit:bdk-android:3.1.1') { exclude group: 'net.java.dev.jna'; exclude group: 'androidx.appcompat' }
+    // v1.7.0 Monero: monerujo v4.1.7 JNI model sınıfları lombok kullanır (yalnız derleme zamanı)
+    compileOnly 'org.projectlombok:lombok:1.18.34'
+    annotationProcessor 'org.projectlombok:lombok:1.18.34'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
     testImplementation 'org.bitcoindevkit:bdk-jvm:3.1.1'
