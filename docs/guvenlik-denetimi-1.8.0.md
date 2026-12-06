@@ -94,7 +94,13 @@ PQ yapılamayanlar (belgelenmiştir):
 - Yalnız kimlik numarasıyla eklenen kişide ilk bağlantı TOFU'dur (ilk görüşte güven); güvenlik numarası karşılaştırılmalı.
 - Alıcının KEM anahtarı bilinmiyorsa kurye paketi v1 (klasik) gider ve uyarı gösterilir.
 
-## 4. Kalan ve kabul edilen riskler
+## 4. Gerileme testleri
+- JUnit: 190 test, 3 entegrasyon testi (regtest/anvil/monerod gerektirir) atlandı, 0 hata. Yeni: GizliPQTest 11, ManifestSigTest 2, GizliFuzzTest 4, DenetimKurallariTest 4.
+- Node (web arayüzü): 6/6 dosya geçti. Sahte köprüyle arayüz (headless Chrome): 11/11.
+- TCG emülatör (Android 11, x86_64): 1.7.0 üzerine 1.8.0 yükseltmesi, Gizli PIN'in Argon2id'ye yükseltilmesi, D-1 (file:// engeli), cüzdan GZK2 kasa, yanlış PIN reddi, TEST AĞI uyarısı, çökme yok: 14/14. O-3 taşıma senaryosu (1.7.0 düzeninde wallet2 dosyaları): 6/6.
+- APK gizli anahtar taraması (gitleaks; assets/res/dex): sızıntı yok. (apkleaks/MobSF kurulmadı; yerine bu tarama yapıldı.)
+
+## 5. Kalan ve kabul edilen riskler
 - Cüzdan YALNIZ TESTNET; ana ağ derleme dışı. Monero gönderimi gerçek ağda test edilmedi.
 - İki fiziksel telefonla Yakın ve DEVİR denenmedi (birim testleri + yerel soket ile doğrulandı).
 - Argon2id (32 MiB) eski/zayıf telefonlarda kilit açmayı birkaç saniye yavaşlatabilir.
@@ -103,5 +109,5 @@ PQ yapılamayanlar (belgelenmiştir):
 - Ana uygulamanın güncelleme denetimi Tor'suz (GitHub/Drive) yapılır; ağ gözlemcisi uygulamanın kullanıldığını görebilir.
 - 1.7.0 raporundaki kabul edilen riskler geçerliliğini korur.
 
-## 5. Test edilmeyenler
-Gerçek iki cihaz arası Yakın/DEVİR; ana ağ cüzdan; gerçek Monero gönderimi; ARM telefon üzerinde Argon2 süresi; MobSF tam dinamik analiz.
+## 6. Test edilmeyenler
+Gerçek iki cihaz arası Yakın/DEVİR; ana ağ cüzdan; gerçek Monero gönderimi; ARM telefon üzerinde Argon2 süresi (emülatörde Gizli PIN ilk yükseltmesi ~16–22 sn, cüzdan açılışı ~4 sn — yazılım öykünmesi, gerçek telefonda çok daha hızlı beklenir); MobSF/apkleaks tam analiz; emülatörde kişi olmadığından PQ parmak izi ekranı yalnız birim testiyle doğrulandı.
