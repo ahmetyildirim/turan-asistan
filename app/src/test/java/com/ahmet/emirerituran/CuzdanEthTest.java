@@ -1,0 +1,74 @@
+package com.ahmet.emirerituran;
+
+import static org.junit.Assert.*;
+
+import org.json.JSONArray;
+import org.junit.Test;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+
+/** v1.7.0 ETH: RLP vektörleri, imza (kurtarılabilir, düşük-s), zincir kısıtı, JSON-RPC ayrıştırma, yalnız-SOCKS taşıma. */
+public class CuzdanEthTest {
+    @Test public void rlpVektor() {
+        assertEquals("83646f67", GizliCrypto.hex(CuzdanEth.rlp("dog".getBytes())));
+        assertEquals("c88363617483646f67", GizliCrypto.hex(CuzdanEth.rlp(new Object[]{"cat".getBytes(), "dog".getBytes()})));
+        assertEquals("c0", GizliCrypto.hex(CuzdanEth.rlp(new Object[0])));
+        assertEquals("80", GizliCrypto.hex(CuzdanEth.rlp(BigInteger.ZERO)));
+        assertEquals("820400", GizliCrypto.hex(CuzdanEth.rlp(BigInteger.valueOf(1024))));
+        assertEquals("0f", GizliCrypto.hex(CuzdanEth.rlp(BigInteger.valueOf(15))));
+        byte[] l = new byte[56]; assertEquals("b838", GizliCrypto.hex(CuzdanEth.rlp(l)).substring(0, 4));
+    }
+    static CuzdanEth.Tx tx(long chain) {
+        CuzdanEth.Tx t = new CuzdanEth.Tx(); t.chainId = chain; t.nonce = BigInteger.ZERO; t.tip = BigInteger.valueOf(1_000_000_000L); t.maxFee = BigInteger.valueOf(30_000_000_000L);
+        t.gas = BigInteger.valueOf(21000); t.value = BigInteger.TEN.pow(15); t.to = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"; return t;
+    }
+    @Test public void imzaVeZincir() {
+        byte[] k = CuzdanKripto.derive(CuzdanKripto.seed(CuzdanCekirdekTest.ABANDON, ""), CuzdanEth.PATH).key;
+        CuzdanEth.Signed a = CuzdanEth.sign(tx(CuzdanEth.SEPOLIA), k), b = CuzdanEth.sign(tx(CuzdanEth.SEPOLIA), k);
+        assertEquals("RFC6979 belirleyici", a.raw, b.raw);
+        assertTrue(a.raw.startsWith("0x02")); assertEquals(66, a.hash.length());
+        assertEquals(a.hash, "0x" + GizliCrypto.hex(CuzdanKripto.keccak256(GizliCrypto.unhex(a.raw.substring(2)))));
+        for (long bad : new long[]{1, 5, 137, 10}) try { CuzdanEth.sign(tx(bad), k); fail("zincir " + bad); } catch (IllegalArgumentException ok) {}
+        CuzdanEth.Tx t = tx(CuzdanEth.SEPOLIA); t.to = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"; try { CuzdanEth.sign(t, k); fail(); } catch (IllegalArgumentException ok) {}
+        t = tx(CuzdanEth.SEPOLIA); t.gas = BigInteger.valueOf(10_000_000); try { CuzdanEth.sign(t, k); fail(); } catch (IllegalArgumentException ok) {}
+    }
+    @Test public void rpcAyristirma() throws Exception {
+        assertEquals(BigInteger.valueOf(255), CuzdanEth.qty(CuzdanEth.result("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":\"0xff\"}", 3)));
+        for (String bad : new String[]{"{\"id\":4,\"result\":\"0xff\"}", "{\"id\":3,\"error\":{\"message\":\"x\"}}", "nope", "{\"id\":3}"})
+            try { CuzdanEth.result(bad, 3); fail(bad); } catch (CuzdanAg.Hata ok) {}
+        for (Object bad : new Object[]{"0x", "0x0ff", "ff", "0xFF", 12, "0x" + "f".repeat(65), null})
+            try { CuzdanEth.qty(bad); fail(String.valueOf(bad)); } catch (CuzdanAg.Hata ok) {}
+        try { CuzdanEth.hash32("0x12"); fail(); } catch (CuzdanAg.Hata ok) {}
+    }
+    static ServerSocket http(String resp) throws Exception {
+        ServerSocket s = new ServerSocket(0, 5, InetAddress.getLoopbackAddress());
+        Thread t = new Thread(() -> { try (Socket c = s.accept()) { InputStream in = c.getInputStream(); byte[] b = new byte[4096]; in.read(b); OutputStream o = c.getOutputStream(); o.write(resp.getBytes(StandardCharsets.ISO_8859_1)); o.flush(); } catch (Exception ignored) {} });
+        t.setDaemon(true); t.start(); return s;
+    }
+    @Test public void yalnizSocksTasima() throws Exception {
+        try (FakeSocks fs = new FakeSocks(); ServerSocket h = http("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n")) {
+            String r = CuzdanAg.post(fs.port(), "http://127.0.0.1:" + h.getLocalPort() + "/", "application/json", "{}".getBytes(), "gz-eth");
+            assertEquals("hello", r); assertEquals(0, fs.ipRequests); assertEquals("127.0.0.1:" + h.getLocalPort(), fs.hosts.get(0)); assertEquals("gz-eth", fs.users.get(0));
+            // clearnet ad Tor'a ad olarak gider (yerel DNS yok)
+            try { CuzdanAg.post(fs.port(), "https://sepolia.example.org/rpc", "application/json", "{}".getBytes(), "gz-eth"); fail(); } catch (java.io.IOException ok) {}
+            assertTrue(fs.hosts.contains("sepolia.example.org:443")); assertEquals(0, fs.ipRequests);
+        }
+        try { CuzdanAg.post(0, "https://x.org/", "a", new byte[0], null); fail("Tor yoksa bağlanmaz"); } catch (CuzdanAg.Hata ok) {}
+        for (String bad : new String[]{"http://sepolia.example.org/", "ftp://x.org/", "https://x y/", "javascript:alert(1)", "https://x.org\r\nHost: evil/"})
+            try { CuzdanAg.post(9, bad, "a", new byte[0], null); fail(bad); } catch (CuzdanAg.Hata ok) {}
+    }
+    @Test public void yanitSinirlari() throws Exception {
+        try (FakeSocks fs = new FakeSocks(); ServerSocket h = http("HTTP/1.1 500 X\r\n\r\n")) {
+            try { CuzdanAg.post(fs.port(), "http://127.0.0.1:" + h.getLocalPort() + "/", "a", new byte[0], null); fail(); } catch (CuzdanAg.Hata ok) { assertTrue(ok.getMessage().contains("500")); }
+        }
+        try (FakeSocks fs = new FakeSocks(); ServerSocket h = http("garbage")) {
+            try { CuzdanAg.post(fs.port(), "http://127.0.0.1:" + h.getLocalPort() + "/", "a", new byte[0], null); fail(); } catch (CuzdanAg.Hata ok) {}
+        }
+    }
+}
