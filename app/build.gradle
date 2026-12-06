@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
 
 android {
     namespace 'com.ahmet.emirerituran'
@@ -55,6 +58,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+    kotlinOptions { jvmTarget = '1.8' }
     packagingOptions {
         resources {
             excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
@@ -76,7 +80,7 @@ tasks.register('copyWeb', Copy) {
 preBuild.dependsOn copyWeb
 
 dependencies {
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:2.3.10')
     implementation 'androidx.core:core:1.13.1'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
@@ -93,8 +97,12 @@ dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-stdlib'
     implementation 'com.alphacephei:vosk-android:0.3.75'
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    // v1.7.0 gizli cüzdan (YALNIZ TESTNET): Bitcoin = BDK Android 3.1.1 (JVM testleri bdk-jvm 3.1.1 ile aynı API) (Electrum, Tor SOCKS5 üzerinden). JNA zaten yukarıda (5.18.1).
+    implementation('org.bitcoindevkit:bdk-android:3.1.1') { exclude group: 'net.java.dev.jna'; exclude group: 'androidx.appcompat' }
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+    testImplementation 'org.bitcoindevkit:bdk-jvm:3.1.1'
+    testImplementation 'net.java.dev.jna:jna:5.18.1'
 }
 
 // tor-android AAR'ı compileSdk 37 ile derlenmiş olarak işaretli; kütüphane yalnızca standart Service API'si kullanır.

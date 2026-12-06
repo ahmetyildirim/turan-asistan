@@ -20,15 +20,16 @@ final class FakeSocks implements AutoCloseable {
     void handle(Socket c) {
         try (Socket cc = c) {
             DataInputStream in = new DataInputStream(c.getInputStream()); OutputStream o = c.getOutputStream();
-            int v = in.read(), n = in.read(); byte[] m = new byte[n]; in.readFully(m); o.write(new byte[]{5, 2});
-            in.read(); int ul = in.read(); byte[] u = new byte[ul]; in.readFully(u); int pl = in.read(); in.readFully(new byte[pl]); users.add(new String(u)); o.write(new byte[]{1, 0});
+            int v = in.read(), n = in.read(); byte[] m = new byte[n]; in.readFully(m); boolean up = false; for (byte b : m) if (b == 2) up = true;
+            if (up) { o.write(new byte[]{5, 2}); in.read(); int ul = in.read(); byte[] u = new byte[ul]; in.readFully(u); int pl = in.read(); in.readFully(new byte[pl]); users.add(new String(u)); o.write(new byte[]{1, 0}); }
+            else { o.write(new byte[]{5, 0}); users.add(""); }
             in.read(); in.read(); in.read(); int atyp = in.read(); String host;
-            if (atyp == 3) { int hl = in.read(); byte[] h = new byte[hl]; in.readFully(h); host = new String(h); } else { ipRequests++; in.readFully(new byte[atyp == 1 ? 4 : 16]); host = "IP"; }
+            if (atyp == 3) { int hl = in.read(); byte[] h = new byte[hl]; in.readFully(h); host = new String(h); } else { ipRequests++; byte[] ip = new byte[atyp == 1 ? 4 : 16]; in.readFully(ip); host = InetAddress.getByAddress(ip).getHostAddress(); }
             int port = (in.read() << 8) | in.read(); hosts.add(host + ":" + port);
             if (!(host.equals("127.0.0.1") || host.equals("localhost"))) { o.write(new byte[]{5, 4, 0, 1, 0, 0, 0, 0, 0, 0}); return; }
-            try (Socket up = new Socket("127.0.0.1", port)) {
+            try (Socket upS = new Socket("127.0.0.1", port)) {
                 o.write(new byte[]{5, 0, 0, 1, 127, 0, 0, 1, 0, 0}); o.flush();
-                Thread a = pipe(c.getInputStream(), up.getOutputStream()); pipe(up.getInputStream(), o).join(); a.interrupt();
+                Thread a = pipe(c.getInputStream(), upS.getOutputStream()); pipe(upS.getInputStream(), o).join(); a.interrupt();
             }
         } catch (Exception ignored) {}
     }
