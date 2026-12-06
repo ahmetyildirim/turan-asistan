@@ -23,6 +23,8 @@ final class CuzdanTutar {
         if (u.compareTo(maxUnits(c)) > 0) throw new IllegalArgumentException("Tutar akıl almaz derecede büyük.");
         return u;
     }
+    /** BigInteger "long-value-exact" yöntemi Android 12 (API 31) öncesinde yok (minSdk 24): kendi denetimli dönüşümümüz. */
+    static long exactLong(BigInteger v) { if (v.bitLength() > 63) throw new ArithmeticException("Sayı çok büyük"); return v.longValue(); }
     static String format(CuzdanAdres.Coin c, BigInteger u) {
         BigDecimal d = new BigDecimal(u).movePointLeft(decimals(c)).stripTrailingZeros();
         if (d.scale() < 0) d = d.setScale(0, RoundingMode.UNNECESSARY);

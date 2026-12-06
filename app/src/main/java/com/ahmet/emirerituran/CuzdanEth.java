@@ -92,7 +92,7 @@ final class CuzdanEth {
         final int socks; final String url; int id = 1;
         Client(int socks, String url) { this.socks = socks; this.url = url; }
         Object call(String m, JSONArray p) throws java.io.IOException { int i = id++; return result(CuzdanAg.post(socks, url, "application/json", req(i, m, p), "gz-eth"), i); }
-        long chainId() throws java.io.IOException { return qty(call("eth_chainId", new JSONArray())).longValueExact(); }
+        long chainId() throws java.io.IOException { return CuzdanTutar.exactLong(qty(call("eth_chainId", new JSONArray()))); }
         BigInteger balance(String a) throws java.io.IOException { return qty(call("eth_getBalance", new JSONArray().put(a).put("latest"))); }
         BigInteger nonce(String a) throws java.io.IOException { return qty(call("eth_getTransactionCount", new JSONArray().put(a).put("pending"))); }
         BigInteger gasPrice() throws java.io.IOException { return qty(call("eth_gasPrice", new JSONArray())); }
@@ -105,7 +105,7 @@ final class CuzdanEth {
             if (r == null || r == JSONObject.NULL) return 0;
             if (!(r instanceof JSONObject)) throw new CuzdanAg.Hata("makbuz biçimi");
             JSONObject o = (JSONObject) r; if ("0x0".equals(o.optString("status"))) return -1;
-            BigInteger bn = qty(o.opt("blockNumber")); return blockNumber().subtract(bn).longValueExact() + 1;
+            BigInteger bn = qty(o.opt("blockNumber")); return CuzdanTutar.exactLong(blockNumber().subtract(bn)) + 1;
         }
     }
 }

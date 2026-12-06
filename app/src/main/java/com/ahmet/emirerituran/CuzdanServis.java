@@ -268,7 +268,7 @@ final class CuzdanServis {
                     String node = settings().optString("xmrNode"); if (node.isEmpty()) throw new IllegalStateException("Monero .onion düğümü ayarlanmamış.");
                     CuzdanXmr.Wallet w = xmrWallet(); if (!w.connect(node, torPort())) throw new IllegalStateException("Monero düğümüne bağlanılamadı.");
                     w.refresh();
-                    bal.put("XMR", j("total", w.balance(), "unlocked", w.unlocked(), "height", w.height(), "at", System.currentTimeMillis()));
+                    bal.put("XMR", j("total", w.balance(), "unlocked", w.unlocked(), "height", w.height(), "daemon", w.daemonHeight(), "at", System.currentTimeMillis()));
                     for (CuzdanXmr.Tx t : w.history()) { confs.put(t.txid, t.confirmations); hist.put(j("txid", t.txid, "in", t.incoming ? t.amount : -t.amount, "conf", t.confirmations, "pending", t.pending)); }
                     break;
                 }
@@ -296,7 +296,7 @@ final class CuzdanServis {
                         case BTC: {
                             JSONObject set = settings(); CuzdanBdk w = btcWallet(); w.sync(set.optString("electrum"), torPort());
                             long rate = w.estimateFeeSatVb(set.optString("electrum"), torPort(), 3);
-                            p.btc = w.prepare(t, amt.longValueExact(), rate); p.fee = BigInteger.valueOf(p.btc.feeSat); break;
+                            p.btc = w.prepare(t, CuzdanTutar.exactLong(amt), rate); p.fee = BigInteger.valueOf(p.btc.feeSat); break;
                         }
                         case ETH: {
                             CuzdanEth.Client cl = new CuzdanEth.Client(torPort(), settings().optString("ethRpc"));
@@ -310,7 +310,7 @@ final class CuzdanServis {
                         case XMR: {
                             String node = settings().optString("xmrNode"); if (node.isEmpty()) throw new IllegalStateException("Monero .onion düğümü ayarlanmamış.");
                             CuzdanXmr.Wallet w = xmrWallet(); if (!w.connect(node, torPort())) throw new IllegalStateException("Monero düğümüne bağlanılamadı.");
-                            w.refresh(); p.xmr = w.prepare(t, amt.longValueExact()); p.fee = BigInteger.valueOf(p.xmr.fee); break;
+                            w.refresh(); p.xmr = w.prepare(t, CuzdanTutar.exactLong(amt)); p.fee = BigInteger.valueOf(p.xmr.fee); break;
                         }
                     }
                     if (pend != null && pend.xmr != null && xmr != null) xmr.cancel();

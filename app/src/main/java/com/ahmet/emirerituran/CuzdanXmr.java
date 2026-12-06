@@ -120,7 +120,7 @@ final class CuzdanXmr {
             w.store("");
         }
         synchronized String address() { return address; }
-        synchronized String seed25() { return w.getSeed(""); }
+        synchronized String seed25() { if (w.getSeedLanguage() == null || w.getSeedLanguage().isEmpty()) w.setSeedLanguage("English"); return w.getSeed(""); }
         /** Kişi başına taze alt adres (etiket = kişi kimliğinin kısaltması, adres değil). */
         synchronized String newSubaddress(String label) { w.addSubaddress(0, label); String a = w.getLastSubaddress(0); w.store(""); return a; }
         synchronized boolean connect(String node, int socksPort) {
@@ -128,12 +128,20 @@ final class CuzdanXmr {
             if (socksPort < 1 || socksPort > 65535) throw new IllegalArgumentException("Tor hazır değil");
             String proxy = "127.0.0.1:" + socksPort;
             com.m2049r.xmrwallet.model.WalletManager m = com.m2049r.xmrwallet.model.WalletManager.getInstance();
-            m.setProxy(proxy);
-            if (!w.setProxy(proxy)) return false;
+            // GÜVENLİK (denetim bulgusu Y-1): wallet2 init() vekil adresini "" olarak SIFIRLAR. Vekil MUTLAKA init'ten SONRA ayarlanır,
+            // aksi halde düğüme doğrudan (Tor'suz) bağlanır ve .onion adı sistem DNS'ine sızar. Vekil kurulamazsa hiç bağlanılmaz.
             m.setDaemon(new com.m2049r.xmrwallet.data.Node(node, "", ""));
-            return w.init(0);
+            if (!m.setProxy(proxy)) throw new IllegalStateException("Monero vekili (Tor) kurulamadı");
+            if (!w.init(0)) return false;
+            if (!w.setProxy(proxy)) throw new IllegalStateException("Monero vekili (Tor) kurulamadı");
+            return true;
         }
-        synchronized boolean refresh() { boolean ok = w.refresh(); w.store(""); return ok; }
+        /** Eşitle; düğüme ulaşılamadıysa sessizce 0 bakiye göstermek yerine hata (cihaz testinde bulundu). */
+        synchronized void refresh() {
+            boolean ok = w.refresh(); long dh = w.getDaemonBlockChainHeight(); w.store("");
+            if (!ok || dh <= 0) { String e = w.getStatus().getErrorString(); throw new IllegalStateException("Monero düğümüne Tor üzerinden ulaşılamadı" + (e == null || e.isEmpty() ? "" : ": " + e)); }
+        }
+        synchronized long daemonHeight() { return w.getDaemonBlockChainHeight(); }
         synchronized long balance() { return w.getBalanceAll(); }
         synchronized long unlocked() { return w.getUnlockedBalanceAll(); }
         synchronized long height() { return w.getBlockChainHeight(); }
