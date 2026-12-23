@@ -203,3 +203,61 @@ html.dark .wake-banner{background:#3d4d30}
 #aiStatus{margin:6px 2px 0;cursor:pointer}
 #aiStatus.on{color:var(--olive)}
 #modelTag{margin:-4px 2px 8px}
+
+/* ===== v1.8.2 modern taktik görünüm (yalnız CSS; kimlik/sınıf/JS kancaları değişmedi; dış kaynak yok, CSP uyumlu) ===== */
+:root{--elev:0 1px 2px rgba(20,26,14,.06),0 6px 18px rgba(20,26,14,.07);--elev2:0 2px 4px rgba(20,26,14,.08),0 12px 32px rgba(20,26,14,.14);--glow:rgba(212,175,55,.35);--acc-line:rgba(67,85,50,.28)}
+html.dark{--elev:0 1px 2px rgba(0,0,0,.35),0 8px 22px rgba(0,0,0,.30);--elev2:0 2px 6px rgba(0,0,0,.45),0 14px 36px rgba(0,0,0,.5);--acc-line:rgba(185,199,156,.22)}
+html{scroll-behavior:smooth}
+body{background-image:radial-gradient(1200px 600px at 50% -200px,rgba(212,175,55,.07),transparent 70%)}
+.top{background:linear-gradient(180deg,#39472b 0%,var(--olive) 60%,#26311d 100%);box-shadow:0 2px 10px rgba(0,0,0,.22);border-bottom:1px solid rgba(212,175,55,.35)}
+html.dark .top{background:linear-gradient(180deg,#202a17 0%,#1a2113 100%)}
+.brand img,.sheet-head img{box-shadow:0 0 0 1px rgba(212,175,55,.45),0 2px 6px rgba(0,0,0,.35)}
+h2{letter-spacing:.08em}
+h2::before{content:"";display:inline-block;width:3px;height:14px;border-radius:2px;background:linear-gradient(180deg,var(--gold),#9c7f22);margin-right:2px}
+/* Düğmeler: yuvarlatılmış taktik biçim, hafif derinlik, basış mikro animasyonu */
+button,.filebtn,.btnlink{border-radius:11px;transition:transform .12s ease,box-shadow .18s ease,filter .18s ease,background-color .18s ease,border-color .18s ease;box-shadow:0 1px 0 rgba(255,255,255,.55) inset,0 1px 2px rgba(20,26,14,.08);background-image:linear-gradient(180deg,rgba(255,255,255,.55),rgba(255,255,255,0) 55%)}
+html.dark button,html.dark .filebtn{box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 1px 3px rgba(0,0,0,.35);background-image:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 55%)}
+button.primary,.iconbtn{background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(0,0,0,.10));box-shadow:0 1px 0 rgba(255,255,255,.18) inset,0 2px 6px rgba(20,26,14,.22)}
+.iconbtn{background-image:linear-gradient(180deg,#e6c75a,#d4af37 55%,#b9962b);border:1px solid #a8871f}
+button:active,.filebtn:active,.btnlink:active{transform:scale(.965);filter:brightness(.97)}
+@media (hover:hover){button:hover,.filebtn:hover,.btnlink:hover{box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 4px 12px rgba(20,26,14,.14);border-color:var(--acc-line)}}
+button:focus-visible,.filebtn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input[type=text],input[type=search],input[type=time],select,textarea{transition:border-color .18s ease,box-shadow .18s ease}
+input:focus,select:focus,textarea:focus{border-color:#8a9a6a;box-shadow:0 0 0 3px rgba(138,154,106,.22)}
+/* Kartlar: belirgin yükseklik, ince vurgu çizgisi */
+.item,.card{box-shadow:var(--elev);border-color:var(--line);transition:box-shadow .2s ease,transform .2s ease}
+.item{position:relative;overflow:hidden}
+.item::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#6d8350,#435532)}
+.item.acil::before{background:linear-gradient(180deg,#d05454,#9b2c2c);width:4px}
+.item .b .ok{background-image:linear-gradient(180deg,#f1f7ea,#e3edd8)}
+html.dark .item .b .ok{background-image:none}
+.tag,.pill{border-radius:99px;letter-spacing:.02em}
+.pill{box-shadow:0 0 0 1px rgba(212,175,55,.35) inset}
+.banner{box-shadow:var(--elev);border-left:4px solid var(--gold)}
+/* Sekmeler: etkin sekmede altın gösterge */
+.tabs{box-shadow:0 -2px 10px rgba(20,26,14,.08);background:rgba(255,255,255,.96)}
+html.dark .tabs{background:rgba(24,29,19,.96)}
+.tabs button{position:relative;transition:color .18s ease,transform .12s ease;background-image:none;box-shadow:none;border-radius:0}
+.tabs button:active{transform:scale(.94)}
+.tabs button.active::after{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;border-radius:0 0 3px 3px;background:linear-gradient(90deg,#b9962b,var(--gold),#b9962b)}
+.seg{box-shadow:0 1px 2px rgba(20,26,14,.05) inset}
+.seg button{background-image:none;box-shadow:none}
+/* Geçişler: sekme değişimi, modal/alt sayfa, öğe girişi */
+@keyframes tFadeSlide{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes tSheetUp{from{opacity:.4;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes tFade{from{opacity:0}to{opacity:1}}
+@keyframes tItemIn{from{opacity:0;transform:translateY(6px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes tToast{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+.view.active{animation:tFadeSlide .22s ease-out both}
+.modal:not(.hidden){animation:tFade .18s ease-out both}
+.modal:not(.hidden) .sheet{animation:tSheetUp .26s cubic-bezier(.2,.8,.2,1) both;box-shadow:var(--elev2)}
+.sheet{border-top:2px solid rgba(212,175,55,.45)}
+.list .item{animation:tItemIn .2s ease-out both}
+.toast:not(.hidden){animation:tToast .2s ease-out both;box-shadow:var(--elev2)}
+.toast.hidden{animation:none}
+/* Turan'a Sor / sesli komut yanıtı: taktik kart */
+#voiceReply{background:linear-gradient(180deg,#fffdf3,#fff7d6);border-color:#e6cf7d}
+html.dark #voiceReply{background:linear-gradient(180deg,#2a2c1a,#232512);color:var(--ink)}
+#askChips button{border-radius:99px;font-size:13px;padding:6px 11px}
+#voiceForm .row input[type=text]{border-radius:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}

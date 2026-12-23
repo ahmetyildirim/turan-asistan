@@ -10,8 +10,6 @@
   if (D) document.documentElement.classList.add('desktop');
   var NA = D ? 'Linux sürümünde desteklenmiyor' : 'Android uygulamasında çalışır';
   var $ = function (id) { return document.getElementById(id); };
-  var SEED = ['Haftalık rapor hazırlığı', 'Toplantı notlarını düzenle', 'Fatura ödemesi kontrolü',
-    'Sözleşme yenileme takibi', 'Ofis malzemesi siparişi'];
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -24,11 +22,8 @@
     if (!raw) { try { raw = localStorage.getItem(KEY); } catch (e) {} }
     if (raw) { try { state = JSON.parse(raw); } catch (e) { state = null; } }
     if (!state) {
-      // İlk açılış: mevcut açık işlerle başla
+      // v1.8.2: ilk açılış TAMAMEN BOŞ — örnek/hazır iş yok (yalnız kayıtlı durum yoksa; yükseltmede kayıtlı durum aynen kullanılır)
       state = { version: 1, items: [], settings: { schedule: clone(Sched.DEFAULT_SCHEDULE), autoSpeak: false, speechRate: 1, wakeWord: false }, lastShown: {} };
-      SEED.forEach(function (t, i) {
-        state.items.push({ id: 'seed' + i, text: t, created: '2026-11-14T12:0' + i + ':00+03:00', status: 'open', closed: null });
-      });
       save();
     }
     state.settings = state.settings || {};

@@ -125,3 +125,44 @@ body.blackout #torCard{border-color:#cfd6d0}
 .czQr{display:block;margin:6px auto;width:220px;height:220px;background:#fff;border-radius:8px}.czAddr{word-break:break-all;text-align:center;margin:6px 0}
 .czT{width:100%;border-collapse:collapse}.czT td{padding:4px;border-bottom:1px solid rgba(255,255,255,.08);word-break:break-all}
 .czCard{border-left:3px solid #e2b33c;padding-left:8px}.czCard.bad{border-left-color:#e05050}.czH{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+
+/* ===== v1.8.2 modern taktik görünüm (yalnız CSS; kimlik/sınıf/JS kancaları değişmedi; dış kaynak yok, CSP uyumlu) ===== */
+:root{--elev:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.28)}
+body{background-image:radial-gradient(900px 500px at 50% -160px,rgba(123,211,137,.07),transparent 70%)}
+.top{background:linear-gradient(180deg,#111a13,#0e1410);box-shadow:0 2px 10px rgba(0,0,0,.35);border-bottom-color:rgba(212,175,55,.22)}
+button{border-radius:11px;transition:transform .12s ease,box-shadow .18s ease,filter .18s ease,background-color .18s ease;background-image:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,0) 60%);box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 1px 3px rgba(0,0,0,.3)}
+button.primary{background-image:linear-gradient(180deg,#93e2a0,#7bd389 55%,#5fb86f);box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 8px rgba(123,211,137,.22)}
+button.dangerBtn{background-image:linear-gradient(180deg,#ef6a62,#e5534b 60%,#c9403a)}
+button.link,button.ib{background-image:none;box-shadow:none}
+button:active{transform:scale(.96)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+textarea:focus,input[type=text]:focus{border-color:rgba(123,211,137,.55);box-shadow:0 0 0 3px rgba(123,211,137,.14)}
+.card{box-shadow:var(--elev);background-image:linear-gradient(180deg,rgba(255,255,255,.025),rgba(255,255,255,0))}
+.ct{transition:background-color .15s ease}
+.ct:active{background:rgba(123,211,137,.07)}
+.ct .av{box-shadow:0 0 0 1px rgba(123,211,137,.25),0 2px 6px rgba(0,0,0,.35)}
+/* Mesaj balonları: gönderen/alıcı ayrımı, cam/kart yüksekliği, zaman rozeti */
+.msgs{gap:6px;background-image:linear-gradient(rgba(123,211,137,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(123,211,137,.025) 1px,transparent 1px);background-size:28px 28px}
+.m{border-radius:16px 16px 16px 5px;border:1px solid rgba(255,255,255,.06);box-shadow:0 1px 2px rgba(0,0,0,.35),0 3px 10px rgba(0,0,0,.18);background-image:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,0));animation:gMsgIn .18s ease-out both}
+.m.me{border-radius:16px 16px 5px 16px;border-color:rgba(123,211,137,.22);background-image:linear-gradient(180deg,rgba(123,211,137,.12),rgba(123,211,137,.02))}
+.m.sys{animation:none;box-shadow:none;border:0;background-image:none}
+.m .meta{display:inline-block;float:right;margin:3px 0 0 8px;padding:0 6px;border-radius:99px;background:rgba(0,0,0,.22);font-family:ui-monospace,"Roboto Mono",monospace;letter-spacing:.03em;font-size:10.5px;line-height:17px}
+.m .st3{text-shadow:0 0 6px rgba(88,166,255,.6)}
+.stamp{border-radius:6px;letter-spacing:.06em}
+.prio{border-radius:5px;letter-spacing:.08em;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+/* Giriş çubuğu ve gönder düğmesi */
+.composer{background:linear-gradient(180deg,#0e1410,#0b100c);box-shadow:0 -2px 10px rgba(0,0,0,.3)}
+.composer textarea{transition:border-color .18s ease,box-shadow .18s ease}
+button.send{border-radius:50%;width:44px;height:44px;padding:0;background:linear-gradient(180deg,#93e2a0,#6cc47c);color:#0b100c;border:0;font-size:18px;box-shadow:0 2px 10px rgba(123,211,137,.3);transition:transform .14s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease}
+button.send:active{transform:scale(.88) rotate(-12deg);box-shadow:0 0 0 6px rgba(123,211,137,.18)}
+/* Geçişler: ekranlar, alt sayfalar */
+@keyframes gViewIn{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes gSheetUp{from{opacity:.4;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes gFade{from{opacity:0}to{opacity:1}}
+@keyframes gMsgIn{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+.view:not(.hidden){animation:gViewIn .2s ease-out both}
+.ov:not(.hidden){animation:gFade .18s ease-out both}
+.ov:not(.hidden) .sheet{animation:gSheetUp .26s cubic-bezier(.2,.8,.2,1) both;box-shadow:0 -6px 24px rgba(0,0,0,.45)}
+.sheet{border-top:2px solid rgba(212,175,55,.35)}
+.czCoin{background-image:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0));box-shadow:var(--elev)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}}
