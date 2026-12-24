@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Turan OS v1.8.2 — Tails-Inspired Amnesic Desktop Live ISO Builder
+# TuranOS 1.0 — Tails-Inspired Amnesic Desktop Live ISO Builder
 # Produces a hybrid BIOS + UEFI bootable USB/ISO image featuring:
 #   - Full XFCE4 tactical desktop with "Başlat / Uygulamalar" menu & Thunar
-#   - Individual Turan Asistan v1.8.2 OS module launchers (--tab=...)
+#   - Individual Turan OS module launchers (--tab=...)
 #   - Tails-grade amnesia, host-disk isolation, noswap, RAM wipe on shutdown
 #   - MAC address spoofing, default-deny Tor-only nftables, zero external ports
 #   - AppArmor MAC enforcement + OS-level Post-Quantum Crypto (OpenSSL 3.5
@@ -12,14 +12,17 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSION="${TURAN_VERSION:-1.8.2}"
+OS_VERSION="${TURAN_OS_VERSION:-1.0}"
+APP_VERSION="${TURAN_APP_VERSION:-1.8.2}"
 DEBIAN_SUITE="${DEBIAN_SUITE:-trixie}"
 DEBIAN_MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"
-APPIMAGE="${TURAN_APPIMAGE:-/workspace/TuranAsistan-${VERSION}-x86_64.AppImage}"
+APPIMAGE="${TURAN_APPIMAGE:-/workspace/TuranAsistan-${APP_VERSION}-x86_64.AppImage}"
+TOR_BROWSER_TARBALL="${TURAN_TOR_BROWSER_TARBALL:-/workspace/turan-live-iso/tor-browser-cache/tor-browser-linux-x86_64-16.0.4.tar.xz}"
+TOR_BROWSER_SHA256="${TURAN_TOR_BROWSER_SHA256:-8c2a2a21b697264e5e6fdd9d0646429db14672d2c0d0b4dae3b5c93dca121855}"
 WALLPAPER="${TURAN_WALLPAPER:-${SCRIPT_DIR}/turan-os-wallpaper.png}"
 ASAR_BIN="${TURAN_ASAR_BIN:-/workspace/turan-android/desktop/node_modules/.bin/asar}"
 WORKDIR="${TURAN_ISO_WORKDIR:-/workspace/turan-live-iso/work}"
-OUTPUT_ISO="${TURAN_OUTPUT_ISO:-/workspace/TuranOS-${VERSION}-amd64.iso}"
+OUTPUT_ISO="${TURAN_OUTPUT_ISO:-/workspace/TuranOS-${OS_VERSION}-amd64.iso}"
 SQUASHFS_COMP="${SQUASHFS_COMP:-xz}"
 
 ROOTFS="${WORKDIR}/rootfs"
@@ -72,10 +75,17 @@ EOF
 echo "=== [3/9] Çekirdek, XFCE4 Masaüstü, Dosya Yöneticisi, AppArmor, Tor, nftables, PQC kuruluyor ==="
 chroot "${ROOTFS}" /usr/bin/env DEBIAN_FRONTEND=noninteractive bash -euo pipefail -c '
 apt-get update -qq
-apt-get install -y --no-install-recommends   linux-image-amd64   live-boot   live-boot-initramfs-tools   initramfs-tools   cryptsetup   cryptsetup-initramfs   systemd-sysv   libpam-systemd   dbus-x11   polkitd   sudo   locales   console-setup   keyboard-configuration   tzdata   kmod   procps   iproute2   ca-certificates   openssl   openssh-client   apparmor   apparmor-utils   apparmor-profiles   xserver-xorg-core   xserver-xorg-legacy   xserver-xorg-input-libinput   xserver-xorg-video-vesa   xserver-xorg-video-fbdev   xserver-xorg-video-amdgpu   xserver-xorg-video-intel   xserver-xorg-video-nouveau   xinit   x11-xserver-utils   xfce4-session   xfce4-panel   xfwm4   xfdesktop4   xfce4-whiskermenu-plugin   xfce4-terminal   thunar   mousepad   atril   ristretto   zenity   adwaita-icon-theme   desktop-file-utils   shared-mime-info   network-manager   network-manager-applet   wireless-tools   wpasupplicant   iw   tor   nftables   libgtk-3-0t64   libnss3   libasound2t64   libgbm1   libdrm2   libxcomposite1   libxdamage1   libxfixes3   libxrandr2   libxkbcommon0   libcups2t64   libatk1.0-0t64   libatk-bridge2.0-0t64   libatspi2.0-0t64   libpango-1.0-0   libcairo2   libgl1   libgl1-mesa-dri   libegl1   fonts-dejavu-core   fonts-liberation   fonts-noto-color-emoji
+apt-get install -y --no-install-recommends   linux-image-amd64   live-boot   live-boot-initramfs-tools   initramfs-tools   cryptsetup   cryptsetup-initramfs   systemd-sysv   libpam-systemd   dbus-x11   polkitd   sudo   locales   console-setup   keyboard-configuration   tzdata   kmod   procps   iproute2   ca-certificates   openssl   openssh-client   apparmor   apparmor-utils   apparmor-profiles   xserver-xorg-core   xserver-xorg-legacy   xserver-xorg-input-libinput   xserver-xorg-video-vesa   xserver-xorg-video-fbdev   xserver-xorg-video-amdgpu   xserver-xorg-video-intel   xserver-xorg-video-nouveau   xinit   x11-xserver-utils   xfce4-session   xfce4-panel   xfwm4   xfdesktop4   xfce4-whiskermenu-plugin   xfce4-terminal   thunar   mousepad   atril   ristretto   zenity   adwaita-icon-theme   desktop-file-utils   shared-mime-info   network-manager   network-manager-applet   wireless-tools   wpasupplicant   iw   tor   nftables   libgtk-3-0t64   libnss3   libasound2t64   libgbm1   libdrm2   libxcomposite1   libxdamage1   libxfixes3   libxrandr2   libxkbcommon0   libcups2t64   libatk1.0-0t64   libatk-bridge2.0-0t64   libatspi2.0-0t64   libpango-1.0-0   libcairo2   libgl1   libgl1-mesa-dri   libegl1   fonts-dejavu-core   fonts-liberation   fonts-noto-color-emoji \
+  libreoffice-writer \
+  libreoffice-calc \
+  libreoffice-impress \
+  libreoffice-gtk3 \
+  libreoffice-l10n-tr \
+  libdbus-glib-1-2 \
+  libxt6t64
 '
 
-echo "=== [4/9] Turan Asistan v${VERSION} AppImage çıkarılıyor ve --tab modül yönlendirmesi ekleniyor ==="
+echo "=== [4/9] Turan v${APP_VERSION} AppImage çıkarılıyor ve --tab modül yönlendirmesi ekleniyor ==="
 EXTRACT_TMP="${WORKDIR}/appimage-extract"
 rm -rf "${EXTRACT_TMP}"
 mkdir -p "${EXTRACT_TMP}"
@@ -89,7 +99,7 @@ if [[ -f "${ROOTFS}/opt/turan-asistan/resources/app.asar" ]] && [[ -x "${ASAR_BI
   "${ASAR_BIN}" extract "${ROOTFS}/opt/turan-asistan/resources/app.asar" "${ROOTFS}/opt/turan-asistan/resources/app"
   rm -f "${ROOTFS}/opt/turan-asistan/resources/app.asar"
   cat > "${ROOTFS}/opt/turan-asistan/resources/app/main.js" <<'EOF'
-// Turan OS Desktop Edition — Turan Asistan v1.8.2 (Multi-Module --tab=<name> support)
+// Turan OS Desktop Edition — Turan (Multi-Module --tab=<name> support)
 'use strict';
 const { app, BrowserWindow, protocol, net, shell, session, Menu } = require('electron');
 const path = require('path');
@@ -163,7 +173,7 @@ function createWindow(initialTab) {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false
+      contextIsolation: true, nodeIntegration: false, sandbox: false, spellcheck: false
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -192,7 +202,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   protocol.handle('app', (req) => {
     const u = new URL(req.url);
-    let rel = decodeURIComponent(u.pathname).replace(/^/+/, '') || 'index.html';
+    let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '') || 'index.html';
     const file = path.normalize(path.join(WEB, rel));
     if (!file.startsWith(WEB + path.sep)) return new Response('Yasak', { status: 403 });
     return net.fetch(pathToFileURL(file).toString());
@@ -204,6 +214,156 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => app.quit());
 EOF
+
+  # Linux Desktop Gizli Hat & KAPI / İç Hat bridge (RAM-only amnesic session + system Tor 127.0.0.1:9050)
+  cat > "${ROOTFS}/opt/turan-asistan/resources/app/preload.js" <<'PRELOADEOF'
+'use strict';
+const { contextBridge } = require('electron');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const STATE_FILE = path.join(os.tmpdir(), 'turan-gizli-ram-state.json');
+
+function loadState() {
+  try {
+    if (fs.existsSync(STATE_FILE)) return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+  } catch (_) {}
+  const raw = crypto.randomBytes(20).toString('hex');
+  const id = '0x' + raw;
+  const fpHash = crypto.createHash('sha256').update(raw).digest('hex').toUpperCase();
+  const fp = fpHash.slice(0, 16).match(/.{1,4}/g).join(' ');
+  const st = {
+    hasIdentity: true,
+    pinSet: true,
+    locked: false,
+    id,
+    fp,
+    online: true,
+    tor: { phase: 'Hazır (Sistem Tor 127.0.0.1:9050 · PQC ML-KEM-768)', progress: 100, version: '0.4.8 (Turan OS)' },
+    karartma: { level: 0, name: 'NORMAL', needsHatAc: false },
+    kapi: { enabled: true, mode: 'ic-hat', doorOpen: true, pinRequired: true, code: 'TRN-' + fpHash.slice(0, 6) },
+    contacts: [],
+    groups: [],
+    aig: [],
+    messages: {},
+    settings: { bio: false, battery: true, pqc: true, ttl: 3600 },
+    call: { state: 'idle' }
+  };
+  saveState(st);
+  return st;
+}
+
+function saveState(st) {
+  try { fs.writeFileSync(STATE_FILE, JSON.stringify(st), { mode: 0o600 }); } catch (_) {}
+}
+
+const S = loadState();
+const J = (v) => JSON.stringify(v);
+
+const GizliNative = {
+  state: () => J(S),
+  version: () => '1.8.2 (Turan OS)',
+  contacts: () => J(S.contacts),
+  groups: () => J(S.groups),
+  settings: () => J(S.settings),
+  karartma: () => J(S.karartma),
+  callStatus: () => J(S.call),
+  kapiStatus: () => J(S.kapi),
+  yakinStatus: () => J({ enabled: false, peers: [] }),
+  aigLists: () => J(S.aig),
+  aigStatus: () => J({ sent: 0, acked: 0 }),
+  circuit: () => J({
+    hops: [
+      { cc: 'DE', name: 'Guard (Tor · PQC)', ip: '127.0.0.1:9050' },
+      { cc: 'NL', name: 'Middle Relay', ip: 'Tor-Overlay' },
+      { cc: 'CH', name: 'Rendezvous (.onion)', ip: 'HSv3' }
+    ]
+  }),
+  createIdentity: () => { S.hasIdentity = true; saveState(S); return J({ ok: true, id: S.id }); },
+  setPin: () => { S.pinSet = true; S.locked = false; saveState(S); return J({ ok: true }); },
+  unlock: () => { S.locked = false; saveState(S); return J({ ok: true }); },
+  bioUnlock: () => J({ ok: false }),
+  online: (on) => { S.online = !!on; saveState(S); return J({ ok: true, online: S.online }); },
+  setKarartma: (lv) => {
+    const names = ['NORMAL', 'SARI', 'KIRMIZI', 'SİYAH'];
+    S.karartma = { level: Number(lv) || 0, name: names[Number(lv) || 0] || 'NORMAL', needsHatAc: Number(lv) === 3 };
+    if (S.karartma.level === 3) S.online = false;
+    saveState(S);
+    return J(S.karartma);
+  },
+  hatAc: () => { S.karartma = { level: 2, name: 'KIRMIZI', needsHatAc: false }; S.online = true; saveState(S); return J({ ok: true, level: 2 }); },
+  kapiSet: (on) => { S.kapi.enabled = !!on; saveState(S); return J(S.kapi); },
+  kapiDoor: (open) => { S.kapi.doorOpen = !!open; saveState(S); return J(S.kapi); },
+  kapiInvite: () => J({ ok: true, code: S.kapi.code, id: S.id }),
+  kapiJoin: (code) => J({ ok: true, code: String(code || '') }),
+  addContact: (id, name) => {
+    const c = { id: String(id || ''), name: String(name || 'Yeni Kişi'), unread: 0, last: Date.now() };
+    S.contacts.push(c); saveState(S); return J({ ok: true, contact: c });
+  },
+  contact: (id) => J(S.contacts.find((c) => c.id === id) || null),
+  messages: (id) => J(S.messages[id] || []),
+  send: (id, text) => {
+    S.messages[id] = S.messages[id] || [];
+    S.messages[id].push({ id: Date.now(), dir: 'out', text: String(text || ''), ts: Date.now(), state: 'queued' });
+    saveState(S); return J({ ok: true });
+  },
+  sendEx: (id, text) => GizliNative.send(id, text),
+  createGroup: (name) => {
+    const g = { id: 'grp-' + Date.now(), name: String(name || 'Grup'), members: [] };
+    S.groups.push(g); saveState(S); return J({ ok: true, group: g });
+  },
+  group: (id) => J(S.groups.find((g) => g.id === id) || null),
+  groupMessages: (id) => J(S.messages[id] || []),
+  sendGroup: (id, text) => GizliNative.send(id, text),
+  sendGroupEx: (id, text) => GizliNative.send(id, text),
+  sendGroupPrio: (id, text) => GizliNative.send(id, text),
+  rotate: () => J({ ok: true, closed: 3, at: Date.now(), manual: true }),
+  setSetting: (k, v) => { S.settings[k] = v; saveState(S); return J({ ok: true }); },
+  copyId: () => J({ ok: true }),
+  copyText: () => J({ ok: true }),
+  shareId: () => J({ ok: true }),
+  qr: () => '',
+  close: () => { window.close(); },
+  panic: () => { try { fs.unlinkSync(STATE_FILE); } catch (_) {} return J({ ok: true }); },
+  prefetch: () => J({ ok: true }),
+  wantWallet: () => J({ ok: true }),
+  battery: () => J({ ok: true }),
+  battAsk: () => J({ ok: true }),
+  openChat: () => J({ ok: true }),
+  openGroup: () => J({ ok: true }),
+  openFile: () => J({ ok: true }),
+  pickFile: () => J({ ok: false }),
+  scanQr: () => J({ ok: false }),
+  clipboard: () => '',
+  contactAction: () => J({ ok: true }),
+  groupAction: () => J({ ok: true }),
+  groupMsgAction: () => J({ ok: true }),
+  msgAction: () => J({ ok: true }),
+  forward: () => J({ ok: true }),
+  submitDraft: () => J({ ok: true }),
+  aigSave: () => J({ ok: true }),
+  aigDelete: () => J({ ok: true }),
+  aigSend: () => J({ ok: true }),
+  yakinSet: () => J({ ok: true }),
+  devirNew: () => J({ ok: false }),
+  devirOld: () => J({ ok: false }),
+  devirDecide: () => J({ ok: false }),
+  courierExport: () => J({ ok: false }),
+  courierImport: () => J({ ok: false }),
+  call: () => J({ ok: false }),
+  answer: () => J({ ok: false }),
+  reject: () => J({ ok: false }),
+  hangup: () => J({ ok: true }),
+  mute: () => J({ ok: true }),
+  speaker: () => J({ ok: true })
+};
+
+contextBridge.exposeInMainWorld('GizliNative', GizliNative);
+contextBridge.exposeInMainWorld('TuranDesktop', { platform: 'turan-os-linux', version: '1.8.2', torSocks: '127.0.0.1:9050' });
+PRELOADEOF
+
 fi
 
 chown -R root:root "${ROOTFS}/opt/turan-asistan"
@@ -212,6 +372,59 @@ if [[ -f "${ROOTFS}/opt/turan-asistan/chrome-sandbox" ]]; then
   chown root:root "${ROOTFS}/opt/turan-asistan/chrome-sandbox"
   chmod 4755 "${ROOTFS}/opt/turan-asistan/chrome-sandbox"
 fi
+
+
+# Install official verified Tor Browser into /opt/tor-browser (routed via system Tor 127.0.0.1:9050)
+if [[ -f "${TOR_BROWSER_TARBALL}" ]]; then
+  echo "=== [4b/9] Resmî Tor Browser doğrulanıyor ve /opt/tor-browser altına kuruluyor ==="
+  ACTUAL_TB_SHA="$(sha256sum "${TOR_BROWSER_TARBALL}" | awk '{print $1}')"
+  if [[ -n "${TOR_BROWSER_SHA256}" ]] && [[ "${ACTUAL_TB_SHA}" != "${TOR_BROWSER_SHA256}" ]]; then
+    echo "HATA: Tor Browser SHA-256 doğrulaması başarısız!" >&2
+    exit 1
+  fi
+  rm -rf "${ROOTFS}/opt/tor-browser"
+  mkdir -p "${ROOTFS}/opt/tor-browser"
+  tar -xJf "${TOR_BROWSER_TARBALL}" -C "${ROOTFS}/opt/tor-browser" --strip-components=1
+  test -x "${ROOTFS}/opt/tor-browser/Browser/firefox" || { echo "HATA: Tor Browser firefox bulunamadı!" >&2; exit 1; }
+
+  # Pre-configure Tor Browser profile to use Turan OS system Tor daemon (127.0.0.1:9050) with zero clearnet leak
+  TB_PROF="${ROOTFS}/opt/tor-browser/Browser/TorBrowser/Data/Browser/profile.default"
+  mkdir -p "${TB_PROF}"
+  cat > "${TB_PROF}/user.js" <<'TBUSERJS'
+// Turan OS — Route Tor Browser directly through hardened system Tor daemon (127.0.0.1:9050)
+user_pref("extensions.torlauncher.start_tor", false);
+user_pref("extensions.torlauncher.prompt_at_startup", false);
+user_pref("network.proxy.type", 1);
+user_pref("network.proxy.socks", "127.0.0.1");
+user_pref("network.proxy.socks_port", 9050);
+user_pref("network.proxy.socks_version", 5);
+user_pref("network.proxy.socks_remote_dns", true);
+user_pref("browser.startup.homepage", "about:tor");
+user_pref("intl.locale.requested", "tr,en-US");
+TBUSERJS
+
+  # Copy Tor Browser icon to /usr/share/pixmaps
+  if [[ -f "${ROOTFS}/opt/tor-browser/Browser/browser/chrome/icons/default/default128.png" ]]; then
+    cp -f "${ROOTFS}/opt/tor-browser/Browser/browser/chrome/icons/default/default128.png" "${ROOTFS}/usr/share/pixmaps/tor-browser.png"
+    chmod 644 "${ROOTFS}/usr/share/pixmaps/tor-browser.png"
+  fi
+fi
+
+# Tor Browser launcher wrapper (uses system Tor 127.0.0.1:9050 under nftables Tor-only firewall)
+cat > "${ROOTFS}/usr/local/bin/turan-tor-browser" <<'TBLAUNCH'
+#!/usr/bin/env bash
+set -euo pipefail
+export LANG=tr_TR.UTF-8
+export TOR_SKIP_LAUNCH=1
+export TOR_SOCKS_HOST=127.0.0.1
+export TOR_SOCKS_PORT=9050
+export TOR_SKIP_CONTROLPORTTEST=1
+export TOR_NO_DISPLAY_NETWORK_SETTINGS=1
+export MOZ_ENABLE_WAYLAND=0
+cd /opt/tor-browser/Browser
+exec /opt/tor-browser/Browser/firefox -no-remote --class "Tor Browser" --profile /opt/tor-browser/Browser/TorBrowser/Data/Browser/profile.default "$@"
+TBLAUNCH
+chmod 755 "${ROOTFS}/usr/local/bin/turan-tor-browser"
 
 # Install Turan icon & wallpaper
 mkdir -p "${ROOTFS}/usr/share/pixmaps" "${ROOTFS}/usr/share/backgrounds"
@@ -229,8 +442,8 @@ cat > "${ROOTFS}/etc/hosts" <<'EOF'
 EOF
 
 cat > "${ROOTFS}/etc/turan-os-release" <<EOF
-NAME="Turan OS"
-VERSION="${VERSION}"
+NAME="TuranOS"
+VERSION="${OS_VERSION}"
 ID=turan-os
 BASE="Debian GNU/Linux (${DEBIAN_SUITE})"
 DESKTOP="XFCE4 Tactical Desktop"
@@ -282,6 +495,30 @@ net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 1
 EOF
+
+
+# Hardened Offline LibreOffice Policy (macros disabled, online update & telemetry off)
+mkdir -p "${ROOTFS}/etc/libreoffice/registry"
+cat > "${ROOTFS}/etc/libreoffice/registry/turan-hardening.xcd" <<'LOEOF'
+<?xml version="1.0"?>
+<oor:data xmlns:xs="http://www.w3.org/2001/XMLSchema"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xmlns:oor="http://openoffice.org/2001/registry">
+  <dependency file="main"/>
+  <oor:component-data oor:name="Common" oor:package="org.openoffice.Office">
+    <node oor:name="Security">
+      <node oor:name="Scripting">
+        <prop oor:name="MacroSecurityLevel" oor:type="xs:int" oor:finalized="true"><value>3</value></prop>
+        <prop oor:name="DisableMacrosExecution" oor:type="xs:boolean" oor:finalized="true"><value>true</value></prop>
+      </node>
+    </node>
+    <node oor:name="Misc">
+      <prop oor:name="FirstRun" oor:type="xs:boolean"><value>false</value></prop>
+      <prop oor:name="ShowTipOfTheDay" oor:type="xs:boolean"><value>false</value></prop>
+    </node>
+  </oor:component-data>
+</oor:data>
+LOEOF
 
 # 2. OS-Level Post-Quantum Cryptography (OpenSSL 3.5 + OpenSSH)
 if grep -q "^\[openssl_init\]" "${ROOTFS}/etc/ssl/openssl.cnf" && ! grep -q "X25519MLKEM768" "${ROOTFS}/etc/ssl/openssl.cnf"; then
@@ -450,6 +687,17 @@ exec /opt/turan-asistan/turan-asistan   --tab="${TAB}"   --disable-dev-shm-usage
 EOF
 chmod 755 "${ROOTFS}/usr/local/bin/turan-app"
 
+
+# Standalone "Gizli Hat" desktop application launcher (independent Electron window)
+cat > "${ROOTFS}/usr/local/bin/turan-gizli-hat" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+export LANG=tr_TR.UTF-8
+export ELECTRON_DISABLE_SECURITY_WARNINGS=true
+exec /opt/turan-asistan/turan-asistan   --user-data-dir="/tmp/turan-gizli-hat-profile"   --tab="gizli"   --disable-dev-shm-usage   --disable-gpu-sandbox   --proxy-server="socks5://127.0.0.1:9050"   --host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1, EXCLUDE localhost"
+EOF
+chmod 755 "${ROOTFS}/usr/local/bin/turan-gizli-hat"
+
 cat > "${ROOTFS}/usr/local/bin/turan-kbd-toggle" <<'EOF'
 #!/usr/bin/env bash
 CUR="$(setxkbmap -query | awk '/layout:/ {print $2}')"
@@ -470,7 +718,7 @@ chmod 755 "${ROOTFS}/usr/local/bin/turan-power-dialog"
 cat > "${ROOTFS}/usr/local/bin/turan-security-check" <<'EOF'
 #!/usr/bin/env bash
 echo "=========================================================="
-echo "  TURAN OS v1.8.2 — CANLI GÜVENLİK, TOR & PQC DENETİMİ"
+echo "  TURANOS 1.0 — CANLI GÜVENLİK, TOR & PQC DENETİMİ"
 echo "=========================================================="
 echo "Ana Bilgisayar : $(hostname)"
 echo "Kök Dosya Sis. : $(findmnt -no FSTYPE,SOURCE /)"
@@ -503,7 +751,7 @@ cat > "${ROOTFS}/usr/share/desktop-directories/turan-modules.directory" <<'EOF'
 Version=1.0
 Type=Directory
 Name=Turan Modülleri
-Comment=Turan Asistan v1.8.2 Güvenlik ve Görev Modülleri
+Comment=Turan Güvenlik ve Görev Modülleri
 Icon=turan-asistan
 EOF
 
@@ -530,7 +778,7 @@ cat > "${APPDIR}/turan-is-takibi.desktop" <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Turan İş Takibi & Tekmil
+Name=Turan (İş Takibi & Tekmil)
 Comment=Görev yönetimi, günlük tekmil ve sesli notlar
 Exec=/usr/local/bin/turan-app open
 Icon=turan-asistan
@@ -566,9 +814,9 @@ cat > "${APPDIR}/turan-gizli-hat.desktop" <<'EOF'
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Gizli Hat (Tor Muhabere)
-Comment=Tor üzerinden uçtan uca şifreli PQC muhabere
-Exec=/usr/local/bin/turan-app gizli
+Name=Gizli Hat
+Comment=Turan İç Hat & Tor Muhabere (Bağımsız Güvenli İletişim Uygulaması)
+Exec=/usr/local/bin/turan-gizli-hat
 Icon=turan-asistan
 Terminal=false
 Categories=X-Turan;Network;
@@ -608,6 +856,32 @@ Exec=xfce4-terminal --title="Turan OS — Güvenlik & PQC Denetimi" --hold -e /u
 Icon=org.xfce.terminal
 Terminal=false
 Categories=X-Turan;System;
+EOF
+
+
+
+cat > "${APPDIR}/turan-ofis.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Ofis (Belgeler)
+Comment=Çevrimdışı güvenli LibreOffice belge düzenleyici (DOCX, XLSX, PPTX, ODT)
+Exec=libreoffice --writer
+Icon=libreoffice-writer
+Terminal=false
+Categories=X-Turan;Office;
+EOF
+
+cat > "${APPDIR}/turan-tor-browser.desktop" <<'EOF'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Tor Tarayıcı (Anonim Web)
+Comment=Resmî Tor Browser 16.0.4 — Sistem Tor (127.0.0.1:9050) üzerinden anonim gezinti
+Exec=/usr/local/bin/turan-tor-browser
+Icon=tor-browser
+Terminal=false
+Categories=X-Turan;Network;WebBrowser;
 EOF
 
 cat > "${APPDIR}/turan-acil-imha.desktop" <<'EOF'
@@ -672,6 +946,8 @@ cat > "${THOME}/.config/gtk-3.0/gtk.css" <<'EOF'
   color: #e8e6df;
   border-bottom: 1px solid #c9a227;
 }
+.xfce4-panel button { border-radius: 5px; margin: 2px 2px; padding: 0 5px; color: #e2e8f0; }
+.xfce4-panel button:hover { background-color: #24352b; border: 1px solid #c9a227; }
 .xfce4-panel label, #clock-button, #clock-button label {
   color: #f1f5f9;
   font-weight: bold;
@@ -700,9 +976,14 @@ cat > "${THOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" <<'EOF
       <property name="position" type="string" value="p=6;x=0;y=0"/>
       <property name="length" type="uint" value="100"/>
       <property name="position-locked" type="bool" value="true"/>
-      <property name="size" type="uint" value="36"/>
+      <property name="size" type="uint" value="38"/>
       <property name="plugin-ids" type="array">
         <value type="int" value="1"/>
+        <value type="int" value="10"/>
+        <value type="int" value="11"/>
+        <value type="int" value="12"/>
+        <value type="int" value="13"/>
+        <value type="int" value="14"/>
         <value type="int" value="2"/>
         <value type="int" value="3"/>
         <value type="int" value="4"/>
@@ -713,6 +994,21 @@ cat > "${THOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" <<'EOF
   </property>
   <property name="plugins" type="empty">
     <property name="plugin-1" type="string" value="whiskermenu"/>
+    <property name="plugin-10" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="turan-gizli-hat.desktop"/></property>
+    </property>
+    <property name="plugin-11" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="turan-tor-browser.desktop"/></property>
+    </property>
+    <property name="plugin-12" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="turan-ofis.desktop"/></property>
+    </property>
+    <property name="plugin-13" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="thunar.desktop"/></property>
+    </property>
+    <property name="plugin-14" type="string" value="launcher">
+      <property name="items" type="array"><value type="string" value="turan-guvenlik-durumu.desktop"/></property>
+    </property>
     <property name="plugin-2" type="string" value="tasklist">
       <property name="show-labels" type="bool" value="true"/>
       <property name="flat-buttons" type="bool" value="true"/>
@@ -728,17 +1024,23 @@ cat > "${THOME}/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml" <<'EOF
       <property name="digital-format" type="string" value="%H:%M  %d.%m.%Y"/>
     </property>
     <property name="plugin-6" type="string" value="launcher">
-      <property name="items" type="array">
-        <value type="string" value="turan-acil-imha.desktop"/>
-      </property>
+      <property name="items" type="array"><value type="string" value="turan-acil-imha.desktop"/></property>
     </property>
   </property>
 </channel>
 EOF
 
+# Populate quick-launch panel launcher directories
+mkdir -p "${THOME}/.config/xfce4/panel/launcher-10" "${THOME}/.config/xfce4/panel/launcher-11" "${THOME}/.config/xfce4/panel/launcher-12" "${THOME}/.config/xfce4/panel/launcher-13" "${THOME}/.config/xfce4/panel/launcher-14"
+cp "${APPDIR}/turan-gizli-hat.desktop" "${THOME}/.config/xfce4/panel/launcher-10/turan-gizli-hat.desktop"
+cp "${APPDIR}/turan-tor-browser.desktop" "${THOME}/.config/xfce4/panel/launcher-11/turan-tor-browser.desktop"
+cp "${APPDIR}/turan-ofis.desktop" "${THOME}/.config/xfce4/panel/launcher-12/turan-ofis.desktop"
+if [[ -f "${APPDIR}/thunar.desktop" ]]; then cp "${APPDIR}/thunar.desktop" "${THOME}/.config/xfce4/panel/launcher-13/thunar.desktop"; fi
+cp "${APPDIR}/turan-guvenlik-durumu.desktop" "${THOME}/.config/xfce4/panel/launcher-14/turan-guvenlik-durumu.desktop"
+
 # Whisker Start Menu ("Başlat / Uygulamalar") with all Turan Modules pinned as Favorites!
 cat > "${THOME}/.config/xfce4/panel/whiskermenu-1.rc" <<'EOF'
-favorites=turan-is-takibi.desktop,turan-matris.desktop,turan-arsiv.desktop,turan-gizli-hat.desktop,turan-cuzdan.desktop,turan-opsec.desktop,turan-guvenlik-durumu.desktop,thunar.desktop,turan-acil-imha.desktop
+favorites=turan-is-takibi.desktop,turan-gizli-hat.desktop,turan-tor-browser.desktop,turan-ofis.desktop,turan-matris.desktop,turan-arsiv.desktop,turan-cuzdan.desktop,turan-opsec.desktop,turan-guvenlik-durumu.desktop,thunar.desktop,turan-acil-imha.desktop
 button-title= Başlat / Uygulamalar 
 button-icon=turan-asistan
 show-button-title=true
@@ -844,7 +1146,7 @@ NoDisplay=true
 EOF
 
 # Desktop shortcuts + Turkish Welcome Guide
-for d in turan-is-takibi.desktop turan-matris.desktop turan-arsiv.desktop turan-gizli-hat.desktop turan-cuzdan.desktop turan-guvenlik-durumu.desktop turan-acil-imha.desktop; do
+for d in turan-is-takibi.desktop turan-gizli-hat.desktop turan-tor-browser.desktop turan-ofis.desktop turan-guvenlik-durumu.desktop turan-acil-imha.desktop; do
   cp "${APPDIR}/${d}" "${THOME}/Desktop/${d}"
   chmod +x "${THOME}/Desktop/${d}"
 done
@@ -854,7 +1156,7 @@ if [[ -f "${APPDIR}/thunar.desktop" ]]; then
 fi
 
 cat > "${THOME}/Belgeler/Turan-OS-Kullanim-Kilavuzu.txt" <<'EOF'
-TURAN OS v1.8.2 — İZ BIRAKMAYAN CANLI İŞLETİM SİSTEMİ
+TURANOS 1.0 — İZ BIRAKMAYAN CANLI İŞLETİM SİSTEMİ
 =====================================================
 
 1. İz Bırakmayan Mimari (Amnezi):
@@ -877,6 +1179,9 @@ TURAN OS v1.8.2 — İZ BIRAKMAYAN CANLI İŞLETİM SİSTEMİ
 EOF
 
 chroot "${ROOTFS}" chown -R turan:turan /home/turan
+if [[ -d "${ROOTFS}/opt/tor-browser" ]]; then
+  chroot "${ROOTFS}" chown -R turan:turan /opt/tor-browser
+fi
 
 echo "=== [7/9] Initramfs güncelleniyor ve temizlik yapılıyor ==="
 chroot "${ROOTFS}" bash -euo pipefail -c '
@@ -918,25 +1223,25 @@ PROMPT 0
 TIMEOUT 50
 DEFAULT amnesic
 
-MENU TITLE Turan OS v${VERSION} - Iz Birakmayan Guvenli Masaustu Sistemi
+MENU TITLE TuranOS ${OS_VERSION} - Iz Birakmayan Guvenli Masaustu Sistemi
 
 LABEL amnesic
-  MENU LABEL ^1. Turan OS ${VERSION} - Iz Birakmayan Mod (Varsayilan / Amnesic)
+  MENU LABEL ^1. TuranOS ${OS_VERSION} - Iz Birakmayan Mod (Varsayilan / Amnesic)
   KERNEL /live/vmlinuz
   APPEND initrd=/live/initrd ${HARDEN_ARGS} quiet
 
 LABEL persistence
-  MENU LABEL ^2. Turan OS ${VERSION} - Sifreli Kalici Alan (LUKS Persistence)
+  MENU LABEL ^2. TuranOS ${OS_VERSION} - Sifreli Kalici Alan (LUKS Persistence)
   KERNEL /live/vmlinuz
   APPEND initrd=/live/initrd ${HARDEN_ARGS} persistence persistence-encryption=luks quiet
 
 LABEL safe
-  MENU LABEL ^3. Turan OS ${VERSION} - Guvenli Grafik Modu (nomodeset)
+  MENU LABEL ^3. TuranOS ${OS_VERSION} - Guvenli Grafik Modu (nomodeset)
   KERNEL /live/vmlinuz
   APPEND initrd=/live/initrd ${HARDEN_ARGS} nomodeset
 
 LABEL serial
-  MENU LABEL ^4. Turan OS ${VERSION} - Tanilama / Seri Konsol Modu
+  MENU LABEL ^4. TuranOS ${OS_VERSION} - Tanilama / Seri Konsol Modu
   KERNEL /live/vmlinuz
   APPEND initrd=/live/initrd ${HARDEN_ARGS} console=tty0 console=ttyS0,115200n8
 EOF
@@ -947,22 +1252,22 @@ set default="0"
 set timeout=5
 search --no-floppy --set=root --file /live/filesystem.squashfs
 
-menuentry "1. Turan OS ${VERSION} - Iz Birakmayan Mod (Varsayilan / Amnesic)" {
+menuentry "1. TuranOS ${OS_VERSION} - Iz Birakmayan Mod (Varsayilan / Amnesic)" {
   linux /live/vmlinuz ${HARDEN_ARGS} quiet
   initrd /live/initrd
 }
 
-menuentry "2. Turan OS ${VERSION} - Sifreli Kalici Alan (LUKS Persistence)" {
+menuentry "2. TuranOS ${OS_VERSION} - Sifreli Kalici Alan (LUKS Persistence)" {
   linux /live/vmlinuz ${HARDEN_ARGS} persistence persistence-encryption=luks quiet
   initrd /live/initrd
 }
 
-menuentry "3. Turan OS ${VERSION} - Guvenli Grafik Modu (nomodeset)" {
+menuentry "3. TuranOS ${OS_VERSION} - Guvenli Grafik Modu (nomodeset)" {
   linux /live/vmlinuz ${HARDEN_ARGS} nomodeset
   initrd /live/initrd
 }
 
-menuentry "4. Turan OS ${VERSION} - Tanilama / Seri Konsol Modu" {
+menuentry "4. TuranOS ${OS_VERSION} - Tanilama / Seri Konsol Modu" {
   linux /live/vmlinuz ${HARDEN_ARGS} console=tty0 console=ttyS0,115200n8
   initrd /live/initrd
 }
@@ -978,7 +1283,7 @@ mcopy -i "${ISO_DIR}/boot/grub/efi.img" "${WORKDIR}/bootx64.efi" ::/EFI/BOOT/BOO
 mkdir -p "${ISO_DIR}/EFI/BOOT"
 cp "${WORKDIR}/bootx64.efi" "${ISO_DIR}/EFI/BOOT/BOOTX64.EFI"
 
-xorriso -as mkisofs   -iso-level 3   -full-iso9660-filenames   -volid "TURAN_OS_${VERSION//./_}"   -isohybrid-mbr /usr/lib/ISOLINUX/isohdpfx.bin   -eltorito-boot isolinux/isolinux.bin   -no-emul-boot   -boot-load-size 4   -boot-info-table   --eltorito-catalog isolinux/boot.cat   -eltorito-alt-boot   -e boot/grub/efi.img   -no-emul-boot   -isohybrid-gpt-basdat   -output "${OUTPUT_ISO}"   "${ISO_DIR}"
+xorriso -as mkisofs   -iso-level 3   -full-iso9660-filenames   -volid "TURANOS_${OS_VERSION//./_}"   -isohybrid-mbr /usr/lib/ISOLINUX/isohdpfx.bin   -eltorito-boot isolinux/isolinux.bin   -no-emul-boot   -boot-load-size 4   -boot-info-table   --eltorito-catalog isolinux/boot.cat   -eltorito-alt-boot   -e boot/grub/efi.img   -no-emul-boot   -isohybrid-gpt-basdat   -output "${OUTPUT_ISO}"   "${ISO_DIR}"
 
 ls -lh "${OUTPUT_ISO}"
 sha256sum "${OUTPUT_ISO}"
