@@ -31,6 +31,8 @@
     if (state.settings.speechRate == null || state.settings.speechRate === '') state.settings.speechRate = 1;
     if (state.settings.wakeWord == null) state.settings.wakeWord = false;
     if (state.settings.naturalChat == null) state.settings.naturalChat = true;
+    if (!state.settings.chatStyle || !{ fast: 1, balanced: 1, social: 1 }[state.settings.chatStyle]) state.settings.chatStyle = 'balanced';
+    if (typeof syncChatStyleBars === 'function') syncChatStyleBars();
     state.lastShown = state.lastShown || {};
     state.attachments = state.attachments || {};
     pending = (state.pending || []).slice();
@@ -955,7 +957,20 @@
   var voiceAuto = false, listening = false, contMode = false, missCount = 0, wantRelisten = false;
   function nativeVoice() { return !!(N && N.voiceStart); }
   function naturalChatOn() { return state.settings.naturalChat !== false; }
+  function chatStyleKey() { return (state && state.settings && { fast: 1, balanced: 1, social: 1 }[state.settings.chatStyle]) ? state.settings.chatStyle : 'balanced'; }
+  function syncChatStyleBars() {
+    var cur = chatStyleKey();
+    ['chatStyleBar', 'chatStyleSettings'].forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.querySelectorAll('button[data-cstyle]').forEach(function (b) { b.classList.toggle('on', b.dataset.cstyle === cur); });
+    });
+  }
+  function setChatStyle(k) {
+    if (!{ fast: 1, balanced: 1, social: 1 }[k]) return;
+    state.settings.chatStyle = k; save(); syncChatStyleBars();
+  }
   function refreshChatUi() {
+    syncChatStyleBars();
     if ($('naturalChatToggle')) $('naturalChatToggle').checked = naturalChatOn();
     if ($('contListenToggle')) $('contListenToggle').checked = !!contMode;
     if ($('chatClearBtn')) $('chatClearBtn').classList.toggle('hidden', !chatHistory.length);
@@ -1012,7 +1027,12 @@
 
   window.__turanVoicePaused = function () { listening = false; setVoiceBadge(); };
   window.__turanVoiceState = function (st) { if (listening) setVoiceBadge(st); };
-  window.__turanPartial = function (t) { if (voiceOpen()) $('voiceInput').value = t; };
+  window.__turanPartial = function (t) {
+    if (!voiceOpen()) return;
+    var nt = TP && TP.normalizeTranscript ? TP.normalizeTranscript(t) : t;
+    $('voiceInput').value = nt;
+    if ($('voiceMode') && nt) { $('voiceMode').textContent = '🎙 Duyulan: “' + nt + '”'; $('voiceMode').classList.remove('hidden'); }
+  };
   window.__turanVoice = function (t, err, mode) {
     listening = false; setVoiceBadge();
     if (err === 'nosr') { try { N.listenCommand(); } catch (e) { reply('Komutanım, bu telefonda ses tanıma bulunamadı; komutu yazabilirsiniz.', true); } return; }
@@ -1067,6 +1087,12 @@
     contMode = !!this.checked; state.settings.contListen = contMode; save(); fillSched(); setVoiceBadge();
     if (contMode && voiceOpen() && !listening) startListen();
   };
+  ['chatStyleBar', 'chatStyleSettings'].forEach(function (id) {
+    if ($(id)) $(id).onclick = function (e) {
+      var b = e.target.closest('button[data-cstyle]'); if (!b) return;
+      setChatStyle(b.dataset.cstyle);
+    };
+  });
   if ($('chatClearBtn')) $('chatClearBtn').onclick = function () {
     chatHistory = []; renderChatThread(); $('voiceReply').classList.add('hidden'); showModelTag(false); refreshChatUi();
   };
@@ -1330,6 +1356,13 @@
     if (!act) return '';
     refresh();
     var t = act.type || act.tur;
+    if (t === 'chatStyle') {
+      var sk = act.value;
+      setChatStyle(sk);
+      var slbl = ({ fast: 'Hızlı', balanced: 'Orta Düşünme', social: 'Sosyal / Sohbet' })[sk] || sk;
+      if (!quiet) { var cmsg = 'Emredersiniz komutanım, sohbet biçimi ' + slbl + ' olarak ayarlandı.'; pushChat('assistant', cmsg, '✓ Biçim: ' + slbl); vreply(cmsg, fromVoice); }
+      return '✓ Biçim: ' + slbl;
+    }
     if (t === 'theme' || t === 'tema') {
       var v = act.value || act.deger;
       state.settings.theme = v; save(); applyTheme();
@@ -1431,7 +1464,7 @@
     pushChat('user', q);
     reply('🤔 Turan düşünüyor…', true);
     var ctx = buildLiveContext();
-    var pr = TP.buildConversationalPrompt(q, ctx, chatHistory.slice(0, -1));
+    var pr = TP.buildConversationalPrompt(q, ctx, chatHistory.slice(0, -1), chatStyleKey());
     chatRaw(pr.system, pr.user, pr.maxTokens, function (r) {
       var parsed = r.ok ? TP.tidyConversational(r.text) : { text: '', actions: [] };
       var t = parsed.text;
@@ -1573,7 +1606,7 @@
     pendingQ = null; return false;
   }
   function runCommand(raw, fromVoice) {
-    var r0 = String(raw || '').trim();
+    var r0 = TP && TP.normalizeTranscript ? TP.normalizeTranscript(raw) : String(raw || '').trim();
     if (!r0) { $('voiceInput').focus(); return; }
     lastCmdAt = Date.now();
     if (/^\s*(turan\s*,?\s*)?(dur|dinlemeyi (bırak|kapat)|tamam turan|yeter|sus)\s*\.?$/i.test(r0)) { stopListen(); if (N) try { N.stopSpeak(); } catch (e) {} reply('Emredersiniz komutanım.', true); return; }

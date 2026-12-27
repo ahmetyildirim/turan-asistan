@@ -47,7 +47,8 @@ final class TuranStt {
 
     static boolean available(Context c) { return VoiceAssets.presentInApk(c) || VoiceAssets.ready(c); }
 
-    void start(final Cb cb) { start(cb, null, false, 1200, 8000, 20000); }
+    // v1.9.1: doğal nefes duraksamalarında cümle kesilmesin (2.2 sn sessizlik, 35 sn azami süre)
+    void start(final Cb cb) { start(cb, null, false, 2200, 10000, 35000); }
 
     /**
      * @param grammar Vosk JSON dizi dilbilgisi (null = serbest model)
@@ -128,6 +129,8 @@ final class TuranStt {
             cb.state("ready");
             lastMs = System.currentTimeMillis();
             boolean speaking = false;
+            String lastPartial = "";
+            StringBuilder acc = new StringBuilder();
             byte[] b = new byte[4096];
             long start = System.currentTimeMillis();
             while (running) {
@@ -135,39 +138,61 @@ final class TuranStt {
                 if (n <= 0) continue;
                 boolean end = recg.acceptWaveForm(b, n);
                 String partial = textOf(recg.getPartialResult());
+                long now = System.currentTimeMillis();
                 if (!partial.isEmpty()) {
                     if (!speaking) { speaking = true; cb.state("speech"); }
-                    lastMs = System.currentTimeMillis();
-                    cb.partial(partial);
+                    if (!partial.equals(lastPartial)) { lastPartial = partial; lastMs = now; }
+                    String live = acc.length() > 0 ? acc.toString() + " " + partial : partial;
+                    cb.partial(grammar == null ? normalizeTurkish(live) : live);
                 }
                 if (end) {
                     String t = textOf(recg.getResult());
-                    speaking = false;
+                    lastPartial = "";
                     if (!t.isEmpty()) {
-                        cb.result(t, null);
-                        if (!continuous) return;
-                        lastMs = System.currentTimeMillis();
-                        start = lastMs;
+                        if (continuous) {
+                            speaking = false;
+                            cb.result(grammar == null ? normalizeTurkish(t) : t, null);
+                            lastMs = now; start = now;
+                            continue;
+                        }
+                        // v1.9.1: tek seferlik dinlemede kısa nefes duraksamasında cümleyi kesme, parçaları biriktir
+                        if (acc.length() > 0) acc.append(' ');
+                        acc.append(t);
+                        speaking = true;
+                        lastMs = now;
+                        cb.partial(grammar == null ? normalizeTurkish(acc.toString()) : acc.toString());
                         continue;
                     }
                 }
-                long now = System.currentTimeMillis();
                 if (speaking && now - lastMs > silenceAfter) {
-                    String t = textOf(recg.getFinalResult());
-                    speaking = false;
-                    cb.result(t, t.isEmpty() ? "silence" : null);
+                    String tail = textOf(recg.getFinalResult());
+                    if (!tail.isEmpty()) {
+                        if (acc.length() > 0) acc.append(' ');
+                        acc.append(tail);
+                    }
+                    String fin = acc.toString().trim();
+                    acc.setLength(0); lastPartial = ""; speaking = false;
+                    if (grammar == null) fin = normalizeTurkish(fin);
+                    cb.result(fin, fin.isEmpty() ? "silence" : null);
                     if (!continuous) return;
                     lastMs = now; start = now;
                     continue;
                 }
                 if (!continuous && !speaking && now - start > silenceNo) {
-                    String t = textOf(recg.getFinalResult());
-                    cb.result(t, t.isEmpty() ? "nomatch" : null);
+                    String fin = textOf(recg.getFinalResult());
+                    if (grammar == null) fin = normalizeTurkish(fin);
+                    cb.result(fin, fin.isEmpty() ? "nomatch" : null);
                     return;
                 }
                 if (!continuous && now - start > maxMs) {
-                    String t = textOf(recg.getFinalResult());
-                    cb.result(t, t.isEmpty() ? "nomatch" : null);
+                    String tail = textOf(recg.getFinalResult());
+                    if (!tail.isEmpty()) {
+                        if (acc.length() > 0) acc.append(' ');
+                        acc.append(tail);
+                    }
+                    String fin = acc.toString().trim();
+                    if (grammar == null) fin = normalizeTurkish(fin);
+                    cb.result(fin, fin.isEmpty() ? "nomatch" : null);
                     return;
                 }
                 // sürekli yakalamada uzun sessizlik: üst katmana “silence” (kaydetmeden önce sor)
@@ -176,8 +201,14 @@ final class TuranStt {
                     lastMs = now;
                 }
             }
-            String t = textOf(recg.getFinalResult());
-            if (t != null && !continuous) cb.result(t, t.isEmpty() ? "nomatch" : null);
+            String tail = textOf(recg.getFinalResult());
+            if (!tail.isEmpty()) {
+                if (acc.length() > 0) acc.append(' ');
+                acc.append(tail);
+            }
+            String fin = acc.toString().trim();
+            if (grammar == null) fin = normalizeTurkish(fin);
+            if (!continuous) cb.result(fin, fin.isEmpty() ? "nomatch" : null);
         } catch (SecurityException e) {
             android.util.Log.w("TuranStt", "listen: izin " + e);
             cb.result("", "perm");
@@ -189,6 +220,19 @@ final class TuranStt {
             rec = null;
             if (recg != null) try { recg.close(); } catch (Exception ignored) {}
         }
+    }
+
+    /** v1.9.1: Vosk Türkçe modelinin sık yaptığı Turan alan yanlış duymalarını muhafazakâr biçimde düzeltir. */
+    static String normalizeTurkish(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String s = raw.replaceAll("\\s+", " ").trim();
+        if (s.isEmpty()) return "";
+        s = s.replaceAll("(?iu)(^|\\s)(?:çoran|coran|toran|turhan)(?=\\s|$|[.,!?])", "$1Turan");
+        s = s.replaceAll("(?iu)(^|\\s)(?:komutanim|komtanım|komtanim|komutan\\s+im)(?=\\s|$|[.,!?])", "$1komutanım");
+        s = s.replaceAll("(?iu)(^|\\s)(?:eyzenhaver|ayzenhaver|ayzınhaver|eisenhaver)(?=\\s|$|[.,!?])", "$1Eisenhower");
+        s = s.replaceAll("(?iu)(^|\\s)(?:cemma|gema)(?=\\s+(?:3|üç|model))", "$1Gemma");
+        s = s.replaceAll("(?iu)(^|\\s)siber\\s+guvenlik(?=\\s|$|[.,!?])", "$1siber güvenlik");
+        return s.trim();
     }
 
     static String textOf(String json) {

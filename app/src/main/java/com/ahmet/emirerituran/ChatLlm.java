@@ -42,14 +42,22 @@ final class ChatLlm {
     }
     /** Yalnızca denenip çalıştığı görülen modeller. (Phi-3 mini: 2,4 GB ve Türkçesi bozuk çıktığı için sunulmaz.) */
     static final Model[] MODELS = {
-        new Model("gemma3-1b", "Gemma 3 1B (önerilen)", "google_gemma-3-1b-it-Q4_K_M.gguf",
+        new Model("gemma3-1b", "Gemma 3 1B (önerilen · hızlı)", "google_gemma-3-1b-it-Q4_K_M.gguf",
                 "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf",
                 "12bf0fff8815d5f73a3c9b586bd8fee8e7b248c935de70dec367679873d0f29d", 806058496L, 1400, true,
-                "En iyi Türkçe, en hızlı. Lisans: Gemma Kullanım Koşulları."),
+                "Hızlı ve hafif Türkçe sohbet. Lisans: Gemma Kullanım Koşulları."),
+        new Model("gemma3-4b", "Gemma 3 4B — Orta Model (yüksek anlama · 6+ GB RAM)", "google_gemma-3-4b-it-Q4_K_M.gguf",
+                "https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/resolve/main/google_gemma-3-4b-it-Q4_K_M.gguf",
+                "4996030242583a40aa151ff93f49ed787ac8c25e4120c3ae4588b2e2a7d1ae94", 2489758112L, 3800, false,
+                "Çok daha güçlü Türkçe anlama ve doğal sohbet (6–8 GB RAM telefonlar için ideal). Lisans: Gemma Kullanım Koşulları."),
+        new Model("qwen25-3b", "Qwen2.5 3B — Orta Model (dengeli · 6+ GB RAM)", "qwen2.5-3b-instruct-q4_k_m.gguf",
+                "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+                "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d", 2104932768L, 3200, false,
+                "1.5B'den belirgin biçimde daha iyi anlama ve mantık yürütme. Lisans: Apache 2.0."),
         new Model("qwen25-1.5b", "Qwen2.5 1.5B (yedek)", "qwen2.5-1.5b-instruct-q4_k_m.gguf",
                 "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
                 "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", 1117320736L, 2100, false,
-                "Türkçe dil bilgisi daha zayıf, daha çok bellek ister. Lisans: Apache 2.0."),
+                "Hafif yedek model. Lisans: Apache 2.0."),
     };
     static Model byId(String id) { for (Model m : MODELS) if (m.id.equals(id)) return m; return null; }
 

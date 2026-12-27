@@ -35,4 +35,18 @@ public class ChatLlmTest {
         assertEquals(-1, ChatLlm.dotprodLine("CPU part\t: 0xd0b"));
         assertEquals(-1, ChatLlm.dotprodLine(null));
     }
+    @Test public void highAccuracyModelsPresent() {
+        ChatLlm.Model g4 = ChatLlm.byId("gemma3-4b");
+        assertNotNull(g4); assertFalse(g4.recommended);
+        assertEquals(2489758112L, g4.size);
+        ChatLlm.Model q3 = ChatLlm.byId("qwen25-3b");
+        assertNotNull(q3); assertFalse(q3.recommended);
+        assertEquals(2104932768L, q3.size);
+    }
+    @Test public void turkishAsrNormalization() {
+        assertEquals("Turan asistanı aç", TuranStt.normalizeTurkish("çoran asistanı aç"));
+        assertEquals("komutanım Eisenhower matrisi", TuranStt.normalizeTurkish("komutanim eyzenhaver matrisi"));
+        assertEquals("Gemma 3 indir", TuranStt.normalizeTurkish("cemma 3 indir"));
+        assertEquals("Normal cümle değişmez", TuranStt.normalizeTurkish("Normal cümle değişmez"));
+    }
 }

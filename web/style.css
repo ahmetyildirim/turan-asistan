@@ -276,3 +276,8 @@ html.dark .chat-bubble.user{background:#3a5c42;color:#f5f7f4}
 html.dark .chat-bubble.bot{background:linear-gradient(180deg,#2a2c1a,#232512);color:var(--ink);border-color:#575024}
 .chat-action-note{margin-top:5px;font-size:11.5px;opacity:.85;font-weight:600}
 .sr-details{margin:4px 0}.sr-details summary{cursor:pointer;list-style:none;padding:2px 0}
+.chat-style-bar{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}
+.chat-style-bar .chip{font-size:12px;padding:5px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.chat-style-bar .chip.on{background:#2f4a36;color:#fff;border-color:#2f4a36;font-weight:600}
+html.dark .chat-style-bar .chip.on{background:#3a5c42;border-color:#5b8a66;color:#fff}
+.chat-style-settings{margin:8px 0 10px}

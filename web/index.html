@@ -222,6 +222,14 @@
     <div class="card native-only" id="chatCard">
       <p class="muted small">Varsayılan olarak <b>kapalıdır</b>. Aşağıdan bir model indirirseniz Turan serbest sorulara kısa, askerî üslupla yanıt verir; görevlerinizden <b>günlük/haftalık plan</b> ve <b>“önce hangisi”</b> önerisi hazırlar; bir hedefi <b>adımlara böler</b>. Plan, görevlerin öncelik, son tarih ve Acil/Önemli matrisi bilgisinden hesaplanır. Görevlerde yapılacak her değişiklik <b>önce size gösterilir, siz onaylamadan kaydedilmez</b> (geri alınabilir). Model yalnızca telefonunuzda çalışır; sorularınız ve görevleriniz hiçbir yere gönderilmez. Ağ yalnızca model dosyasını indirirken kullanılır (hassas bölgede indirme kapalıdır). Model yokken Turan kural tabanlı küçük sohbet ve kural tabanlı planla çalışmaya devam eder.</p>
       <p id="chatStatus" class="muted small"></p>
+      <div class="chat-style-settings">
+        <div class="small muted" style="margin-bottom:4px">Düşünme ve sohbet biçimi (isteğe bağlı):</div>
+        <div id="chatStyleSettings" class="chat-style-bar" role="group" aria-label="Düşünme ve sohbet biçimi">
+          <button type="button" class="chip" data-cstyle="fast">⚡ Hızlı (Kısa &amp; Net)</button>
+          <button type="button" class="chip on" data-cstyle="balanced">🧭 Orta Düşünme</button>
+          <button type="button" class="chip" data-cstyle="social">💬 Sosyal / Sohbet</button>
+        </div>
+      </div>
       <div id="chatModels"></div>
       <button id="chatOff" class="wide hidden">Sohbet modelini kapat (indirilen dosya kalır)</button>
       <p class="muted small">İndirme büyüktür: <b>Wi-Fi</b> önerilir; kesilirse kaldığı yerden devam eder. İndirilen dosyanın SHA-256 özeti doğrulanır. Kullanmadığınızda model 90 saniye sonra bellekten bırakılır. Gemma 3 lisansı: Gemma Kullanım Koşulları; Qwen2.5: Apache 2.0. Denenen ama sunulmayan: Phi-3 mini (2,4 GB, Türkçesi bozuk, 2 GB belleğe sığmaz).</p>
@@ -481,6 +489,11 @@
       <label class="chat-toggle"><input type="checkbox" id="naturalChatToggle" checked> 🧠 Doğal Sohbet (Yapay Zeka)</label>
       <label class="chat-toggle"><input type="checkbox" id="contListenToggle"> 🔁 Sürekli Dinle</label>
       <button type="button" id="chatClearBtn" class="chip hidden" title="Sohbet geçmişini temizle">Temizle</button>
+    </div>
+    <div id="chatStyleBar" class="chat-style-bar" role="group" aria-label="Düşünme ve sohbet biçimi">
+      <button type="button" class="chip" data-cstyle="fast">⚡ Hızlı</button>
+      <button type="button" class="chip on" data-cstyle="balanced">🧭 Orta Düşünme</button>
+      <button type="button" class="chip" data-cstyle="social">💬 Sosyal / Sohbet</button>
     </div>
     <div id="chatDownloadHint" class="banner chat-dl-hint hidden">
       <span id="chatDownloadText" class="small">Doğal sohbet için yerel yapay zeka modeli (Gemma 3 1B) indirilebilir.</span>

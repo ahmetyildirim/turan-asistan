@@ -170,6 +170,24 @@ const pBad = P.tidyConversational('Merhaba komutanım. [[EYLEM:{bozuk json]] [[E
 eq('bozuk/yasak eylem güvenle reddedilir', pBad.actions.length, 0);
 eq('bozuk/kapanmamış etiket metinden silinir', pBad.text, 'Merhaba komutanım.');
 
+// --- v1.9.1 ASR normalizasyonu & yalın 1B/4B istem ---
+eq('norm çoran → Turan', P.normalizeTranscript('çoran asistanı aç'), 'Turan asistanı aç');
+eq('norm komutanim + eyzenhaver', P.normalizeTranscript('komutanim eyzenhaver matrisini aç'), 'komutanım Eisenhower matrisini aç');
+eq('norm cemma 3 → Gemma 3', P.normalizeTranscript('cemma 3 modeli indir'), 'Gemma 3 modeli indir');
+eq('norm normal cümleye dokunmaz', P.normalizeTranscript('Bugün hava çok güzel, yürüyüş yapalım.'), 'Bugün hava çok güzel, yürüyüş yapalım.');
+eq('needsActionHint bilgi sorusunda false', P.needsActionHint('Siber güvenlikte sıfır güven nedir?'), false);
+eq('needsActionHint görev eklemede true', P.needsActionHint('Yarın sabah raporu acil olarak ekle'), true);
+const chatOnlyPr = P.buildConversationalPrompt('Siber güvenlikte sıfır güven nedir?', ctx, []);
+eq('yalın istemde EYLEM şeması şişkinliği yok', /EYLEM/.test(chatOnlyPr.system), false);
+eq('yalın istem kompakt (< 900 char)', chatOnlyPr.system.length < 900, true);
+const actPr = P.buildConversationalPrompt('Yarın sabah raporu acil olarak ekle', ctx, []);
+eq('eylem isteğinde EYLEM ipucu eklenir', /EYLEM/.test(actPr.system), true);
+
+eq('style fast maxTokens < balanced < social',
+  P.buildConversationalPrompt('Merhaba', ctx, [], 'fast').maxTokens < P.buildConversationalPrompt('Merhaba', ctx, [], 'balanced').maxTokens
+  && P.buildConversationalPrompt('Merhaba', ctx, [], 'balanced').maxTokens < P.buildConversationalPrompt('Merhaba', ctx, [], 'social').maxTokens, true);
+eq('style default balanced', P.buildConversationalPrompt('Merhaba', ctx, []).style, 'balanced');
+
 // --- ağ/köprü yok ---
 const src = require('fs').readFileSync(path.join(SRC, 'planner.js'), 'utf8');
 eq('planner.js no network/bridge', /fetch\(|XMLHttpRequest|TuranNative|WebSocket/i.test(src), false);

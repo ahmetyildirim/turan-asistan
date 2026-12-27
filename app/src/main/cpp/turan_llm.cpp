@@ -138,15 +138,21 @@ JNIEXPORT jstring JNICALL Java_com_ahmet_emirerituran_LlamaBridge_nativeChat(JNI
     if (np <= 0) { throwJava(env, "tokenize"); return nullptr; }
     std::vector<llama_token> toks(np);
     if (llama_tokenize(x->vocab, prompt.c_str(), (int32_t) prompt.size(), toks.data(), np, true, true) < 0) { throwJava(env, "tokenize"); return nullptr; }
-    if (np + maxTok > x->n_ctx) { // başı kırp (sistem istemi başta kalsın diye ortadan değil; bağlam taşmasın)
+    if (np + 32 > x->n_ctx) {
         throwJava(env, "istem çok uzun"); return nullptr;
+    }
+    if (np + maxTok > x->n_ctx) {
+        maxTok = x->n_ctx - np;
     }
     x->n_prompt = np;
     llama_memory_clear(llama_get_memory(x->ctx), true);
 
+    // v1.9.1: daha net, tutarlı ve tekrarsız Türkçe üretim için min_p + tekrar cezası
     llama_sampler * smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
     llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(smpl, llama_sampler_init_min_p(0.05f, 1));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.9f, 1));
+    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(llama_vocab_n_tokens(x->vocab), 64, 1.12f, 0.0f, 0.0f));
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(temp));
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(7));
     llama_batch_ext * batch = llama_batch_ext_init(x->ctx);
@@ -177,6 +183,16 @@ JNIEXPORT jstring JNICALL Java_com_ahmet_emirerituran_LlamaBridge_nativeChat(JNI
         size_t k = utf8_complete(pending);
         out.append(pending, 0, k); pending.erase(0, k);
         produced++;
+        // v1.9.1: şablon sonu veya sahte kullanıcı turu sızıntısını anında durdur
+        static const char * STOPS[] = { "<end_of_turn>", "<|im_end|>", "\nKomutan:", "\nKullanıcı:" };
+        bool hitStop = false;
+        for (const char * st : STOPS) {
+            size_t posStop = out.rfind(st);
+            if (posStop != std::string::npos && posStop + std::strlen(st) >= out.size() - 4) {
+                out.erase(posStop); hitStop = true; break;
+            }
+        }
+        if (hitStop) break;
         llama_batch_ext_clear(batch);
         llama_batch_ext_add_token(batch, 0, tok);
         llama_pos p = pos; llama_batch_ext_set_pos(batch, 0, &p);
