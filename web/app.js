@@ -30,6 +30,7 @@
     state.settings.schedule = state.settings.schedule || clone(Sched.DEFAULT_SCHEDULE);
     if (state.settings.speechRate == null || state.settings.speechRate === '') state.settings.speechRate = 1;
     if (state.settings.wakeWord == null) state.settings.wakeWord = false;
+    if (state.settings.naturalChat == null) state.settings.naturalChat = true;
     state.lastShown = state.lastShown || {};
     state.attachments = state.attachments || {};
     pending = (state.pending || []).slice();
@@ -953,11 +954,28 @@
   // ---------- Sesli komut (v1.5.1: uygulama içi, çevrimdışı tercihli tanıma + eller serbest kip) ----------
   var voiceAuto = false, listening = false, contMode = false, missCount = 0, wantRelisten = false;
   function nativeVoice() { return !!(N && N.voiceStart); }
+  function naturalChatOn() { return state.settings.naturalChat !== false; }
+  function refreshChatUi() {
+    if ($('naturalChatToggle')) $('naturalChatToggle').checked = naturalChatOn();
+    if ($('contListenToggle')) $('contListenToggle').checked = !!contMode;
+    if ($('chatClearBtn')) $('chatClearBtn').classList.toggle('hidden', !chatHistory.length);
+    if ($('chatDownloadHint')) {
+      var c = chatInfo();
+      var showDl = !!(N && N.chatStatus && c.supported && !c.active && !(c.models || []).some(function (m) { return m.downloading; }));
+      $('chatDownloadHint').classList.toggle('hidden', !showDl);
+      if (showDl && $('chatDownloadText')) {
+        var hasInst = (c.models || []).some(function (m) { return m.installed; });
+        $('chatDownloadText').textContent = hasInst ? 'İndirilen yerel model hazır — tek dokunuşla etkinleştirin.' : 'Doğal yapay zeka sohbeti için Gemma 3 1B modelini indirebilirsiniz (çevrimdışı).';
+        if ($('chatDownloadBtn')) $('chatDownloadBtn').textContent = hasInst ? 'Modeli Etkinleştir' : 'Gemma 3 1B İndir';
+      }
+    }
+  }
   function openVoice(listen) {
     $('voiceInput').value = ''; $('voiceReply').classList.add('hidden'); showModelTag(false);
     $('voiceModal').classList.remove('hidden');
-    if (!openVoice.keepMode) { askMode = ''; goalMode = false; $('askChips').classList.add('hidden'); $('voiceInput').placeholder = 'Komut söyleyin veya yazın…'; }
+    if (!openVoice.keepMode) { askMode = naturalChatOn() ? 'chat' : ''; goalMode = false; $('askChips').classList.remove('hidden'); $('voiceInput').placeholder = 'Turan’la normal konuşun veya yazın…'; }
     contMode = !!state.settings.contListen; missCount = 0;
+    refreshChatUi(); renderChatThread();
     setVoiceBadge();
     if (listen) startListen(); else setTimeout(function () { $('voiceInput').focus(); }, 50);
   }
@@ -1010,8 +1028,8 @@
     missCount = 0;
     $('voiceModal').classList.remove('hidden');
     $('voiceInput').value = t;
-    // Eller serbest kipte ilk komuttan sonra "Turan" uyandırma sözcüğü beklenir (ortam konuşmalarını not almamak için)
-    if (contMode && !pendingQ && lastCmdAt && !/^\s*(emir eri\s+)?turan\b/i.test(t)) { setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 300); return; }
+    // Doğal sohbet kipinde sesli konuşma akıcı sürer; yalnızca doğal sohbet kapalıysa her turda "Turan" beklenir
+    if (contMode && !naturalChatOn() && !pendingQ && lastCmdAt && !/^\s*(emir eri\s+)?turan\b/i.test(t)) { setTimeout(function () { if (voiceOpen() && !listening) startListen(); }, 300); return; }
     runCommand(t, true);
   };
   window.__turanCommand = function (t, err) {
@@ -1042,6 +1060,26 @@
   }
   if ($('btnAsk')) $('btnAsk').onclick = function () { openAsk('chat'); };
   if ($('btnPlan')) $('btnPlan').onclick = function () { openAsk('plan'); };
+  if ($('naturalChatToggle')) $('naturalChatToggle').onchange = function () {
+    state.settings.naturalChat = !!this.checked; askMode = state.settings.naturalChat ? 'chat' : ''; save(); refreshChatUi();
+  };
+  if ($('contListenToggle')) $('contListenToggle').onchange = function () {
+    contMode = !!this.checked; state.settings.contListen = contMode; save(); fillSched(); setVoiceBadge();
+    if (contMode && voiceOpen() && !listening) startListen();
+  };
+  if ($('chatClearBtn')) $('chatClearBtn').onclick = function () {
+    chatHistory = []; renderChatThread(); $('voiceReply').classList.add('hidden'); showModelTag(false); refreshChatUi();
+  };
+  if ($('chatDownloadBtn')) $('chatDownloadBtn').onclick = function () {
+    var c = chatInfo(), inst = (c.models || []).filter(function (m) { return m.installed; })[0];
+    if (N && inst && N.chatSelect) { N.chatSelect(inst.id); toast('Yerel yapay zeka modeli etkinleştirildi komutanım.'); refreshAi(); refreshChatUi(); return; }
+    if (N && N.chatDownload) {
+      var err = N.chatDownload('gemma3-1b');
+      if (err) { toast(err); } else { toast('Gemma 3 1B indiriliyor komutanım…'); fillChat(); refreshAi(); }
+    }
+    closeVoice(); show('settings');
+    setTimeout(function () { if ($('chatCard') && $('chatCard').scrollIntoView) $('chatCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+  };
   if ($('aiStatus')) $('aiStatus').onclick = function () { show('settings'); };
   if ($('askChips')) $('askChips').onclick = function (e) {
     var b = e.target.closest('button[data-q]'); if (!b) return; var q = b.dataset.q;
@@ -1241,21 +1279,179 @@
     chatWait[id] = function (r) { if (done) return; done = true; clearTimeout(timer); cb(r || { ok: false, err: 'boş yanıt' }); };
     try { N.chatAsk(id, system || '', user, maxTok || 100, temp == null ? 0.1 : temp); } catch (e) { done = true; clearTimeout(timer); delete chatWait[id]; cb({ ok: false, err: String(e) }); }
   }
-  function askChat(text, fromVoice, p) {
-    var q = text.replace(/^\s*(sohbet|sor)\s*[:,]\s*/i, '');
-    var kind = TP.chatKind(q);
-    if (kind === 'live') { vreply(TP.LIVE_REPLY, fromVoice); return; }
-    if (kind === 'fact') { vreply(TP.FACT_REPLY, fromVoice); return; }
-    reply('🤔 Turan düşünüyor…', true);
-    var pr = TP.buildChatPrompt(q);
-    chatRaw(pr.system, pr.user, pr.maxTokens, function (r) {
-      var t = r.ok ? TP.tidyChat(r.text, q) : null;
-      if (!t) {
-        if (!r.ok) { reply('Komutanım, sohbet modeli yanıt veremedi (' + (r.err || 'boş') + '); komut telefonda işlendi.', true); if (p && p.intent === 'unknown') addNote(p.slots.text, p.slots.acil, fromVoice); return; }
-        t = 'Emredersiniz komutanım; bu konuda kesin bir şey söyleyemem. Arz ederim.';
+  var chatHistory = [];
+  var DAYS_TR = ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'];
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function renderChatThread() {
+    var box = $('chatThread'); if (!box) return;
+    box.textContent = '';
+    box.classList.toggle('hidden', !chatHistory.length);
+    if ($('chatClearBtn')) $('chatClearBtn').classList.toggle('hidden', !chatHistory.length);
+    chatHistory.forEach(function (m) {
+      var d = document.createElement('div');
+      d.className = 'chat-bubble ' + (m.role === 'user' ? 'user' : 'bot');
+      d.textContent = m.text;
+      if (m.note) {
+        var n = document.createElement('div');
+        n.className = 'chat-action-note';
+        n.textContent = m.note;
+        d.appendChild(n);
       }
-      reply('🤖 ' + t, true); showModelTag(true); say(t); refreshAi();
-      if (fromVoice && contMode) wantRelisten = false;
+      box.appendChild(d);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+  function pushChat(role, text, note) {
+    var t = String(text || '').trim(); if (!t) return;
+    chatHistory.push({ role: role, text: t, note: note || '' });
+    if (chatHistory.length > 24) chatHistory = chatHistory.slice(-24);
+    renderChatThread();
+  }
+  function buildLiveContext() {
+    refresh();
+    var p = Sched.istParts(new Date());
+    var today = todayYmd();
+    var dow = new Date(today + 'T12:00:00Z').getUTCDay();
+    return {
+      today: today,
+      weekday: DAYS_TR[dow] || '',
+      time: pad2(p.h) + ':' + pad2(p.m),
+      items: state.items || [],
+      settings: state.settings || {}
+    };
+  }
+  function findBestOpenTask(target) {
+    if (!target) return null;
+    var d = TI.decideMatch(TI.matchTasks(target, openItems()));
+    if (d && d.item) return d.item;
+    return bestOpen(target);
+  }
+  function execSystemAction(act, fromVoice, quiet) {
+    if (!act) return '';
+    refresh();
+    var t = act.type || act.tur;
+    if (t === 'theme' || t === 'tema') {
+      var v = act.value || act.deger;
+      state.settings.theme = v; save(); applyTheme();
+      var lbl = ({ dark: 'koyu', light: 'açık', auto: 'otomatik' })[v] || v;
+      if (!quiet) { var msg = 'Emredersiniz komutanım, tema ' + lbl + ' olarak ayarlandı.'; pushChat('assistant', msg, '✓ Tema: ' + lbl); vreply(msg, fromVoice); }
+      return '✓ Tema: ' + lbl;
+    }
+    if (t === 'setting' || t === 'ayar') {
+      var k = act.key || act.anahtar, val = act.value != null ? !!act.value : !!act.deger;
+      state.settings[k] = val; save(); fillSched();
+      if (k === 'wakeWord' && N && N.setWakeWord) N.setWakeWord(val);
+      if (k === 'contListen') { contMode = val; setVoiceBadge(); refreshChatUi(); }
+      var sn = SET_NAME[k] || k;
+      if (!quiet) { var smsg = 'Emredersiniz komutanım, ' + sn.toLocaleLowerCase('tr-TR') + (val ? ' açıldı.' : ' kapatıldı.'); pushChat('assistant', smsg, '✓ ' + sn + ': ' + (val ? 'Açık' : 'Kapalı')); vreply(smsg, fromVoice); }
+      return '✓ ' + sn + ': ' + (val ? 'Açık' : 'Kapalı');
+    }
+    if (t === 'tab' || t === 'sekme') {
+      var view = act.view || act.hedef;
+      if (view === 'gizli') {
+        if (N && N.openGizli) { stopListen(); closeVoice(); N.openGizli(); return '✓ Gizli Hat açıldı'; }
+        if (!quiet) vreply('Komutanım, Gizli Hat yalnızca Android uygulamasında.', fromVoice);
+        return '';
+      }
+      show(view);
+      if (act.section) {
+        setTimeout(function () {
+          var el = $(act.section) || document.querySelector('[data-sec="' + act.section + '"]') || $('schedCard') || $('chatCard');
+          if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      }
+      var vnames = { open: 'Açık işler', research: 'Araştır', arsiv: 'Arşiv', archive: 'Kapananlar', settings: 'Ayarlar', help: 'Yardım' };
+      var vn = vnames[view] || view;
+      if (!quiet) { closeVoice(); toast(vn + ' sekmesine geçildi.'); say('Emredersiniz komutanım, ' + vn + ' sekmesi açıldı.'); }
+      return '✓ Sekme: ' + vn;
+    }
+    if (t === 'reprioritize' || t === 'gorev_oncelik') {
+      var it = findBestOpenTask(act.target || act.hedef);
+      if (!it) { if (!quiet) { var nf = 'Komutanım, “' + (act.target || act.hedef) + '” adında açık bir görev bulamadım.'; pushChat('assistant', nf); vreply(nf, fromVoice); } return ''; }
+      var before = clone(it);
+      if (act.acil != null) it.prio = act.acil ? 'acil' : '';
+      if (act.imp != null || act.onemli != null) it.imp = !!(act.imp != null ? act.imp : act.onemli);
+      save(); render();
+      var tag = act.acil === true ? 'acil' : act.acil === false ? 'normal öncelikli' : 'önemli';
+      toast('Güncellendi: ' + it.text + ' (' + tag + ')', function () { revert(before); });
+      if (!quiet) { var rm = 'Emredersiniz komutanım, “' + it.text + '” görevi ' + tag + ' olarak güncellendi.'; pushChat('assistant', rm, '✓ Öncelik: ' + it.text); vreply(rm, fromVoice); }
+      return '✓ Öncelik: ' + it.text + ' (' + tag + ')';
+    }
+    if (t === 'task_delete' || t === 'gorev_sil') {
+      var dit = findBestOpenTask(act.target || act.hedef);
+      if (!dit) { if (!quiet) { var dnf = 'Komutanım, silinecek “' + (act.target || act.hedef) + '” görevi bulunamadı.'; pushChat('assistant', dnf); vreply(dnf, fromVoice); } return ''; }
+      var dbefore = clone(dit);
+      state.items = state.items.filter(function (x) { return x.id !== dit.id; });
+      save(); render();
+      toast('Silindi: ' + dit.text, function () { refresh(); state.items.push(dbefore); save(); render(); });
+      if (!quiet) { var dm = 'Emredersiniz komutanım, “' + dit.text + '” görevi silindi (isterseniz geri alabilirsiniz).'; pushChat('assistant', dm, '✓ Silindi: ' + dit.text); vreply(dm, fromVoice); }
+      return '✓ Silindi: ' + dit.text;
+    }
+    if (t === 'gorev_ekle') {
+      var ex = {};
+      if (act.acil) ex.prio = 'acil';
+      if (act.onemli) ex.imp = true;
+      if (act.tarih) ex.due = act.tarih;
+      var nit = addItem(act.metin, ex);
+      toast('Görev eklendi: ' + nit.text, undoAdd(nit));
+      return '✓ Görev eklendi: ' + nit.text;
+    }
+    if (t === 'gorev_tamamla') {
+      var cit = findBestOpenTask(act.hedef);
+      if (!cit) return '';
+      var cbefore = clone(cit); cit.status = 'done'; cit.closed = new Date().toISOString(); save(); render();
+      toast('Tamamlandı: ' + cit.text, function () { revert(cbefore); });
+      return '✓ Tamamlandı: ' + cit.text;
+    }
+    if (t === 'hatirlat') {
+      var w = act.zaman ? parseWhen(act.zaman) : null;
+      var at = w && w.at ? w.at : (Date.now() + 3600000);
+      var rit = addItem(act.metin, { remindAt: new Date(at).toISOString(), remindFired: false });
+      toast('Hatırlatma kuruldu: ' + rit.text, undoAdd(rit));
+      return '✓ Hatırlatma: ' + rit.text;
+    }
+    if (t === 'plan_gun') { runPlanner({ mode: 'plan_day' }, fromVoice); return '✓ Günlük plan hazırlandı'; }
+    if (t === 'plan_hafta') { runPlanner({ mode: 'plan_week' }, fromVoice); return '✓ Haftalık plan hazırlandı'; }
+    if (t === 'hedef_bol') { runPlanner({ mode: 'breakdown', goal: act.hedef }, fromVoice); return '✓ Hedef planlanıyor: ' + act.hedef; }
+    return '';
+  }
+  function executeLlmActions(actions, fromVoice) {
+    if (!Array.isArray(actions) || !actions.length) return '';
+    var notes = [];
+    actions.forEach(function (a) {
+      var n = execSystemAction(a, fromVoice, true);
+      if (n) notes.push(n);
+    });
+    return notes.join(' · ');
+  }
+  function askChat(text, fromVoice, p) {
+    var q = text.replace(/^\s*(sohbet|sor)\s*[:,]\s*/i, '').trim();
+    var kind = TP.chatKind(q);
+    if (kind === 'live') { pushChat('user', q); pushChat('assistant', TP.LIVE_REPLY); vreply(TP.LIVE_REPLY, fromVoice); return; }
+    pushChat('user', q);
+    reply('🤔 Turan düşünüyor…', true);
+    var ctx = buildLiveContext();
+    var pr = TP.buildConversationalPrompt(q, ctx, chatHistory.slice(0, -1));
+    chatRaw(pr.system, pr.user, pr.maxTokens, function (r) {
+      var parsed = r.ok ? TP.tidyConversational(r.text) : { text: '', actions: [] };
+      var t = parsed.text;
+      if (!t && !parsed.actions.length) {
+        if (!r.ok) {
+          var errMsg = 'Komutanım, yerel sohbet modeli yanıt veremedi (' + (r.err || 'boş') + ').';
+          pushChat('assistant', errMsg); reply(errMsg, true);
+          if (p && p.intent === 'unknown') addNote(p.slots.text, p.slots.acil, fromVoice);
+          return;
+        }
+        t = 'Emredersiniz komutanım, sorunuzu biraz daha açık söyleyebilir misiniz?';
+      }
+      var actNote = executeLlmActions(parsed.actions, fromVoice);
+      if (!t && actNote) t = 'Emredersiniz komutanım, isteğinizi uyguladım.';
+      pushChat('assistant', t, actNote);
+      reply('🤖 ' + t + (actNote ? '\n' + actNote : ''), true);
+      showModelTag(true);
+      say(t);
+      refreshAi();
+      if (fromVoice && contMode) { wantRelisten = true; if (!N) maybeRelisten(); }
     }, pr.temp);
   }
   // --- plan önerilerini onaylatma (değişiklik onaysız KAYDEDİLMEZ) ---
@@ -1418,28 +1614,42 @@
       else reply('Komutanım, Gizli Hat yalnızca Android uygulamasında. Arz ederim.');
       return;
     }
+        if ($('voiceInput')) $('voiceInput').value = '';
     var pln = TP && TP.detect(r0);
-    if (pln) { stopListen(); runPlanner(pln, fromVoice); return; }
-    // v1.5.8: “Turan'a sor: …” / “sohbet: …” (sesle de) ve “Turan'a sor” düğmesi: doğrudan sohbet modeline
+    if (pln) { pushChat('user', r0); stopListen(); runPlanner(pln, fromVoice); return; }
+    var sysAct = TP && TP.detectSystemAction && TP.detectSystemAction(r0);
+    if (sysAct) { pushChat('user', r0); execSystemAction(sysAct, fromVoice, false); return; }
+    // v1.9.0: açık "Turan'a sor: ..." / "sohbet: ..." öneki hâlâ çalışır ama artık ZORUNLU değil
     var asq = r0.match(/^\s*(?:turan\s*,?\s*)?(?:turan['’ ]?a\s+sor|sohbet|sor)\s*[:,]?\s+(\S.*)$/i);
-    if (asq && TP && !forceCloud) { if (chatReady()) { stopListen(); askChat(asq[1], fromVoice, null); } else vreply(chatOffReply(), fromVoice); return; }
-    if (askMode === 'chat' && TP && !forceCloud) { if (chatReady()) { askChat(r0, fromVoice, null); } else vreply(chatOffReply(), fromVoice); return; }
+    if (asq && TP && !forceCloud) {
+      if (chatReady()) { stopListen(); askChat(asq[1], fromVoice, null); }
+      else { refreshChatUi(); pushChat('user', asq[1]); vreply(chatOffReply(), fromVoice); }
+      return;
+    }
     if (forceCloud) { askCloud(r0.replace(/^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i, ''), fromVoice, p, true); return; }
-    // İletişim komutları (ara / mesaj / arşive sor) — çevrimdışı çözümleyici tanımadığında
+    // İletişim komutları (ara / mesaj / arşive sor)
     if (window.TuranComm && (p.intent === 'unknown' || p.intent === 'research') && !/hat[ıi]rlat/i.test(r0)) {
       var cc = window.TuranComm.parse(r0);
       if (cc) { stopListen(); runComm(cc, r0); return; }
     }
-    // v1.5.6: kısa sohbet (kural tabanlı): “nasılsın”, “teşekkürler”, “saat kaç” vb. not olarak kaydedilmez, yanıtlanır
-    if (p.intent === 'unknown' && TI.SmallTalk) {
+    // Yerel model kapalıysa kısa kural tabanlı sohbet ("saat kaç", "teşekkürler", "nasılsın")
+    if (!chatReady() && p.intent === 'unknown' && TI.SmallTalk) {
       var stk = TI.SmallTalk.reply(r0, { now: Date.now(), openCount: openItems().length, seed: Math.floor(Date.now() / 1000) });
-      if (stk) { vreply(stk, fromVoice); return; }
+      if (stk) { pushChat('user', r0); pushChat('assistant', stk); vreply(stk, fromVoice); return; }
     }
-    // v1.5.7: soru biçimli cümleler (araştır denmeden) — anlık bilgi: kural yanıtı; sohbet/öğüt: etkin çevrimdışı model; genel bilgi: araştır (eskisi gibi)
-    if (TP && ((p.intent === 'research' && !/(^|\s)(araştır|internette ara|webde ara|web'de ara|google'?la|hakkında araştırma yap|hakkında bilgi ver)/i.test(r0)) || (p.intent === 'unknown' && TP.looksLikeChat(r0)))) {
+    // v1.9.0: Doğal Sohbet (Yapay Zeka) açıkken açıkça "araştır:" denmeyen tüm sorular ve serbest konuşmalar doğrudan yerel modele gider
+    var explicitResearch = /(^|\s)(araştır|internette ara|webde ara|web'de ara|google'?la|hakkında araştırma yap|hakkında bilgi ver)/i.test(r0);
+    var isConversational = (p.intent === 'research' && !explicitResearch) || p.intent === 'unknown';
+    if (TP && isConversational && (naturalChatOn() || askMode === 'chat' || TP.looksLikeChat(r0))) {
       var ck = TP.chatKind(r0);
-      if (ck === 'live') { vreply(TP.LIVE_REPLY, fromVoice); return; }
-      if (ck === 'chat' && chatReady()) { askChat(r0, fromVoice, p); return; }
+      if (ck === 'live') { pushChat('user', r0); pushChat('assistant', TP.LIVE_REPLY); vreply(TP.LIVE_REPLY, fromVoice); return; }
+      if (chatReady()) { askChat(r0, fromVoice, p); return; }
+      if (askMode === 'chat' || TP.looksLikeChat(r0)) {
+        refreshChatUi();
+        var offMsg = 'Komutanım, doğal sohbet için yerel yapay zeka modeli henüz etkin değil. Yukarıdaki düğmeden Gemma 3 1B modelini indirebilirsiniz; görev, planlama ve sistem düzenleme isteklerinizi şimdi de yerine getirebilirim.';
+        pushChat('user', r0); pushChat('assistant', offMsg);
+        vreply(offMsg, fromVoice); return;
+      }
     }
     var sl = p.slots;
     switch (p.intent) {
@@ -1474,6 +1684,7 @@
     addNote(sl.text, sl.acil, fromVoice);
   }
   window.__turanRun = runCommand; // test için
+  window.__turanChat = { history: function () { return chatHistory.slice(); }, execAction: execSystemAction, context: buildLiveContext };
 
   // ---- Bulut katmanı (isteğe bağlı; yerel köprü yalnızca izinli verileri gönderir, Gizli Hat'a erişimi yoktur) ----
   function cloudInfo() { if (!N || !N.cloudStatus) return {}; try { return JSON.parse(N.cloudStatus()); } catch (e) { return {}; } }

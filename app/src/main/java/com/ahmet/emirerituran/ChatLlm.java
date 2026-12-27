@@ -30,8 +30,8 @@ import java.util.concurrent.Executors;
 final class ChatLlm {
     private ChatLlm() {}
     static final String TAG = "TuranLlm";
-    static final String PERSONA = "Sen \"Turan\" adında, askeri düzende çalışan bir Türk emir eri asistanısın. Kullanıcıya her zaman \"komutanım\" diye hitap et. "
-            + "Kısa, saygılı, net ve düzgün Türkçe konuş (en çok üç cümle). Bilmediğin şeyi uydurma; \"Bilgim yok komutanım\" de.";
+    static final String PERSONA = "Sen \"Turan\" adında doğal, sıcak ve saygılı konuşan Türk yapay zeka asistanısın. Kullanıcıya \"komutanım\" diye hitap et. "
+            + "Normal bir insan gibi akıcı, anlaşılır ve yardımsever Türkçe konuş; genel bilgi, açıklama, tavsiye ve planlama sorularını doğrudan yanıtla. Bilmediğin bir şey olursa dürüstçe söyle.";
 
     static final class Model {
         final String id, name, file, url, sha256, note;

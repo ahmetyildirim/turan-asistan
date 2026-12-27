@@ -24,6 +24,8 @@ public class ChatLlmTest {
     }
     @Test public void personaIsMilitary() {
         assertTrue(ChatLlm.PERSONA.contains("komutanım"));
+        assertTrue(ChatLlm.PERSONA.contains("doğal"));
+        assertFalse("Doğal sohbet 3 cümleyle kısıtlanmaz", ChatLlm.PERSONA.contains("en çok üç cümle"));
     }
     @Test public void dotprodLineParsing() {
         // MediaTek Helio G100 / Cortex-A76+A55 tipik satırı

@@ -473,17 +473,31 @@
   </div>
 </div>
 
-<!-- SESLİ KOMUT -->
+<!-- SESLİ KOMUT & DOĞAL SOHBET -->
 <div id="voiceModal" class="modal hidden" role="dialog" aria-modal="true">
   <form class="sheet" id="voiceForm">
-    <div class="sheet-head"><img src="icons/icon-192.png" alt=""><b>Emredin komutanım</b></div>
+    <div class="sheet-head"><img src="icons/icon-192.png" alt=""><b>Turan — Sesli Yapay Zeka</b></div>
+    <div class="chat-mode-bar">
+      <label class="chat-toggle"><input type="checkbox" id="naturalChatToggle" checked> 🧠 Doğal Sohbet (Yapay Zeka)</label>
+      <label class="chat-toggle"><input type="checkbox" id="contListenToggle"> 🔁 Sürekli Dinle</label>
+      <button type="button" id="chatClearBtn" class="chip hidden" title="Sohbet geçmişini temizle">Temizle</button>
+    </div>
+    <div id="chatDownloadHint" class="banner chat-dl-hint hidden">
+      <span id="chatDownloadText" class="small">Doğal sohbet için yerel yapay zeka modeli (Gemma 3 1B) indirilebilir.</span>
+      <button type="button" id="chatDownloadBtn" class="primary">Gemma 3 1B İndir</button>
+    </div>
+    <div id="chatThread" class="chat-thread hidden" aria-live="polite"></div>
+    <div id="voiceReply" class="banner hidden" style="white-space:pre-line"></div>
+    <div id="modelTag" class="muted small hidden"></div>
+    <div id="planCard" class="banner hidden"><b>Önerilen değişiklikler (onayınız olmadan kaydedilmez)</b><div id="planProps" class="small" style="white-space:pre-line;margin:6px 0"></div><div class="actions"><button type="button" id="planNo">Vazgeç</button><button type="button" id="planYes" class="primary">Onayla ve uygula</button></div></div>
     <div class="add">
-      <input id="voiceInput" type="text" placeholder="Komut söyleyin veya yazın…" autocomplete="off" enterkeyhint="go" aria-label="Komut">
+      <input id="voiceInput" type="text" placeholder="Turan'la normal konuşun veya yazın…" autocomplete="off" enterkeyhint="send" aria-label="Mesaj veya komut">
       <button type="button" id="voiceMic" class="mic" title="Konuş" aria-label="Konuş">🎤</button>
     </div>
     <div id="voiceMode" class="muted small hidden"></div>
+    <div id="askChips" class="filters hidden" aria-label="Plan ve sohbet kısayolları"><button type="button" data-q="bugünü benim için planla">Bugünü planla</button><button type="button" data-q="haftalık çalışma planı yap">Haftalık plan</button><button type="button" data-q="önce hangisini yapayım">Önce hangisi?</button><button type="button" data-q="#goal">Hedefi adımlara böl</button></div>
+    <details class="sr-details"><summary class="muted small">Konuşma hızı: <b id="vrVal">normal · 1,00×</b></summary>
     <div class="sr-box sr-mini">
-      <div class="sr-head">Konuşma hızı <b id="vrVal">normal · 1,00×</b></div>
       <div class="sr-presets">
         <button type="button" class="chip" data-sr="yavas">Yavaş</button>
         <button type="button" class="chip" data-sr="normal">Normal</button>
@@ -491,15 +505,11 @@
       </div>
       <input type="range" id="vrRange" min="50" max="200" step="5" value="100" aria-label="Konuşma hızı">
       <label class="row"><input type="checkbox" id="vrSession"> Yalnız bu oturum</label>
-    </div>
-    <div id="askChips" class="filters hidden" aria-label="Plan ve sohbet kısayolları"><button type="button" data-q="bugünkü planımı hazırla">Bugünkü plan</button><button type="button" data-q="haftalık plan yap">Haftalık plan</button><button type="button" data-q="önce hangisini yapayım">Önce hangisi?</button><button type="button" data-q="#goal">Hedefi adımlara böl</button></div>
-    <div id="voiceReply" class="banner hidden" style="white-space:pre-line"></div>
-    <div id="modelTag" class="muted small hidden"></div>
-    <div id="planCard" class="banner hidden"><b>Önerilen değişiklikler (onayınız olmadan kaydedilmez)</b><div id="planProps" class="small" style="white-space:pre-line;margin:6px 0"></div><div class="actions"><button type="button" id="planNo">Vazgeç</button><button type="button" id="planYes" class="primary">Onayla ve uygula</button></div></div>
-    <p class="muted small">Örnek: “Turan, şu görevi kaydet” · “Yarın toner sayımı görevi ekle” · “Toner sayımını tamamladık kapat” · “Not al: rapor hazırlanacak” · “Yarın 10'da Mehmet'i aramayı hatırlat” · “Bugün ne var” · “Koyu temaya geç” · “Yardım” · “Araştır: …” · “Ahmet'i ara” · “Mehmet'e evde olduğumu mesaj at” · “Arşive sor: …” · “Gizli hattı aç”</p>
+    </div></details>
+    <p class="muted small">Doğal konuşun: “Bugünü benim için planla” · “Yarın sabah 9'da rapor toplantısını acil ekle” · “Sunum işini acil yap” · “Karanlık temaya geç” · “Siber güvenlikte sıfır güven nedir?”</p>
     <div class="actions">
       <button type="button" id="voiceClose">Kapat</button>
-      <button type="submit" class="primary">Uygula</button>
+      <button type="submit" class="primary">Gönder</button>
     </div>
   </form>
 </div>

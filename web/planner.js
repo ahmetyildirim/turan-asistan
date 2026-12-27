@@ -1,7 +1,7 @@
-/* v1.5.7 planlama katmanı (DOM'suz, test edilebilir).
- * Görevlerin mevcut önceliği, son tarihi ve Acil/Önemli matrisi (TuranTasks) kullanılır. Sıralama ve öneriler KURALLA hesaplanır
- * (model uydurmasın diye); isteğe bağlı çevrimdışı sohbet modeli yalnızca askerî üslupla kısa özet yazar ve “hedefi adımlara böl”de adım üretir.
- * Görevlerde değişiklik ÖNERİLİR; kullanıcı onaylamadan hiçbir şey kaydedilmez (onay app.js'de). */
+/* v1.9.0 doğal sohbet ve planlama katmanı (DOM'suz, test edilebilir).
+ * - Doğal, insan gibi Türkçe sohbet (çok turlu bağlam, genel bilgi kilidi kaldırıldı).
+ * - Canlı görev/ayar özeti ve güvenli yapılandırılmış eylem ([[EYLEM:{...}]]) ayrıştırıcısı.
+ * - Planlama sıralaması ve önerileri kural tabanlı hesaplanır; değişiklikler onay/geri alma korumalıdır. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./tasks.js'));
   else root.TuranPlanner = factory(root.TuranTasks);
@@ -25,31 +25,70 @@
     if (!n) return null;
     if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,80})\s+(?:adimlara|asamalara|parcalara)\s+(?:bol|ayir)/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
     if ((m = n.match(/^(?:turan\s*,?\s*)?(?:su\s+)?(?:hedefi|isi|gorevi)?\s*planla\s*[:,]\s*(.{3,100})$/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{3,80}?)\s+icin\s+(?:bir\s+)?(?:plan|yol haritasi|adim listesi)\s+(?:yap|cikar|hazirla|ver)/)) && !/\b(bugun|yarin|hafta|haftalik|gunluk)\b/.test(m[1])) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
-    if (/\b(haftalik plan|bu hafta(yi)? (icin )?plan|haftayi planla|hafta plani|haftalik is plani)\b/.test(n)) return { mode: 'plan_week' };
-    if (/\b(gunluk plan|bugunku plan|bugun icin plan|bugunu planla|gunumu planla|gun plani|planimi (hazirla|cikar|yap|ver|arz)|plan (hazirla|cikar|yap)$|bugun ne yapayim|bugun neler yapmaliyim)\b/.test(n)) return { mode: 'plan_day' };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{3,80}?)\s+icin\s+(?:bir\s+)?(?:calisma\s+)?(?:plan|yol haritasi|adim listesi)\w*\s+(?:yap|cikar|hazirla|ver)/)) && !/\b(bugun|yarin|hafta|haftalik|gunluk|benim)\b/.test(m[1])) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
+    if (/\b(haftalik (?:calisma |is )?plan\w*|haftalik program\w*|bu hafta(?:yi)? (?:benim )?(?:icin )?plan\w*|haftayi (?:benim icin )?plan\w*|haftami plan\w*|hafta plani)\b/.test(n)) return { mode: 'plan_week' };
+    if (/\b(gunluk (?:calisma |is )?plan\w*|bugunku plan\w*|bugun (?:benim )?icin (?:bir )?plan\w*|bugunu (?:benim icin )?(?:planla\w*|duzenle\w*)|gunumu (?:planla\w*|duzenle\w*)|gun plani|planimi (?:hazirla|cikar|yap|ver|arz)|plan (?:hazirla|cikar|yap)$|bugun ne yapayim|bugun neler yapmaliyim)\b/.test(n)) return { mode: 'plan_day' };
     if (/\b(once hangi\w*|hangi gorev\w* basla\w*|hangisinden basla\w*|hangisiyle basla\w*|neyle basla\w*|ilk(?:\s+olarak)? hangi|onceligim ne|oncelik sirasi|ne yapmaliyim once|simdi ne yapayim)\b/.test(n)) return { mode: 'first' };
     return null;
   }
   function cleanGoal(raw, g) {
-    // özgün yazımdan (büyük/küçük, Türkçe harf) hedefi geri al
     var s = String(raw || '').trim(), i = fold(s).indexOf(g);
     var out = i >= 0 && s.length === fold(s).length ? s.substr(i, g.length) : g;
-    out = out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/\s*(?:hedefini|hedefi|işini|işi|görevini|projesini)\s*$/i, '').replace(/[.?!]+$/, '').trim();
+    out = out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/\s*(?:hedefini|hedefi|işini|işi|görevini|projesini|çalışmasını|calismasini)\s*$/i, '').replace(/[.?!]+$/, '').trim();
     if (/^(bu|şu|o|bunu|şunu|onu)$/i.test(out)) return '';
     return out.charAt(0).toLocaleUpperCase('tr-TR') + out.slice(1);
   }
+  function cleanTarget(raw, g) {
+    var s = String(raw || '').trim(), i = fold(s).indexOf(g);
+    var out = i >= 0 && s.length === fold(s).length ? s.substr(i, g.length) : g;
+    return out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/^(?:su|şu|bu)\s+/i, '').replace(/[.?!]+$/, '').trim();
+  }
 
-  /** Sohbet: serbest, kısa soru/konuşma mı? (görev/not cümlesi değil) */
+  /** Doğal Türkçe sistem düzenleme ve görev öncelik/silme niyeti (yerel model yokken de güvenilir çalışır) */
+  function detectSystemAction(raw) {
+    var n = fold(raw), m;
+    if (!n) return null;
+    // Tema değiştirme
+    if (/\b(karanlik|koyu|gece)\s+tema\w*/.test(n) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(n)) return { type: 'theme', value: 'dark' };
+    if (/\b(acik|aydinlik|gunduz)\s+tema\w*/.test(n) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(n)) return { type: 'theme', value: 'light' };
+    if (/\botomatik\s+tema\w*/.test(n) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(n)) return { type: 'theme', value: 'auto' };
+    // Sesli yanıt / sürekli dinleme ayarları
+    if (/\b(sesli\s+(?:yanit|cevap|okuma)\w*)\s+(?:ac|etkinlestir|aktif\s+et|baslat)\b/.test(n)) return { type: 'setting', key: 'autoSpeak', value: true };
+    if (/\b(sesli\s+(?:yanit|cevap|okuma)\w*)\s+(?:kapat|durdur|devre\s+disi)\b/.test(n) || /\bsessiz\s+mod\w*\s+(?:ac|gec)\b/.test(n)) return { type: 'setting', key: 'autoSpeak', value: false };
+    if (/\b(surekli\s+dinle\w*|eller\s+serbest\w*)\s+(?:ac|etkinlestir|aktif\s+et|baslat)\b/.test(n)) return { type: 'setting', key: 'contListen', value: true };
+    if (/\b(surekli\s+dinle\w*|eller\s+serbest\w*)\s+(?:kapat|durdur|devre\s+disi)\b/.test(n)) return { type: 'setting', key: 'contListen', value: false };
+    // Hatırlatma / tekmil / model ayar ekranı
+    if (/\b(hatirlatma|tekmil|bildirim\s+saat\w*|arz\s+saat\w*)\s+(?:ayar\w*|bolum\w*|ekran\w*)\s+(?:ac|goster|gec)\b/.test(n)) return { type: 'tab', view: 'settings', section: 'schedule' };
+    if (/\b(sohbet\s+model\w*|yapay\s+zeka\s+model\w*|yerel\s+model\w*)\s+(?:ayar\w*|ekran\w*|indir\w*)\b/.test(n)) return { type: 'tab', view: 'settings', section: 'chatCard' };
+    // Sekme geçişleri
+    if (/\b(arsiv|pdf\s+arsiv\w*)\s+(?:sekme\w*|ekran\w*|sayfa\w*)?\s*(?:gec|ac|goster)\b/.test(n) && !/\bsor\b/.test(n)) return { type: 'tab', view: 'arsiv' };
+    if (/\b(kapananlar|tamamlanan\s+isler|biten\s+isler)\s+(?:sekme\w*|ekran\w*)?\s*(?:gec|ac|goster)\b/.test(n)) return { type: 'tab', view: 'archive' };
+    if (/\b(arastirma|arastir)\s+(?:sekme\w*|ekran\w*)\s*(?:gec|ac|goster)\b/.test(n)) return { type: 'tab', view: 'research' };
+    if (/\b(ayarlar\w*)\s+(?:sekme\w*|ekran\w*|sayfa\w*)?\s*(?:gec|ac|goster)\b/.test(n)) return { type: 'tab', view: 'settings' };
+    if (/\b(acik\s+isler|ana\s+ekran\w*|gorev\s+listesi)\s+(?:sekme\w*|ekran\w*)?\s*(?:gec|ac|don|goster)\b/.test(n)) return { type: 'tab', view: 'open' };
+    if (/\b(yardim)\s+(?:sekme\w*|ekran\w*)\s*(?:gec|ac|goster)\b/.test(n)) return { type: 'tab', view: 'help' };
+    // Görev öncelik değiştirme
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+acil\s+(?:yap|isaretle|olarak\s+isaretle|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: true };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+onemli\s+(?:yap|isaretle|olarak\s+isaretle|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), imp: true };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isinin|gorevinin|isini|gorevini)\s+aciliyet\w*\s+(?:kaldir|cikar|al)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
+    // Tekil görev silme (toplu silmeye asla izin verilmez)
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|notunu|hatirlatmasini)\s+sil\b/))) {
+      var tg = cleanTarget(raw, m[1]);
+      if (tg && !/\b(tum\w*|hepsi\w*|butun\w*|her\s+sey\w*|tamam\w*)\b/.test(fold(tg))) return { type: 'task_delete', target: tg };
+    }
+    return null;
+  }
+
+  /** Sohbet: serbest soru/konuşma mı? (v1.9.0: doğal konuşma destekli, uzunluk sınırı esnek) */
   function looksLikeChat(raw) {
     var n = fold(raw);
     if (!n) return false;
     if (/^(sohbet|sor|turan sor)\s*[:,]\s*\S/.test(n)) return true;
     var words = n.split(' ').length;
-    if (words > 25 || words < 2) return false;
-    if (/\b(ekle|kaydet|not al|not et|hatirlat|ara|mesaj|kapat|sil|gorev|araştır|arastir|ac|calistir|dur)\b/.test(n)) return false;
+    if (words < 2 || words > 60) return false;
+    if (/^(not al|not et|ekle|kaydet|hatirlat|araştır|arastir)\b/.test(n)) return false;
     if (/\?$/.test(n)) return true;
-    if (/\b(ne|nasil|neden|niye|kim|kimdir|nerede|hangi|kac|ne zaman|anlat|acikla|oner|tavsiye|sence|yorumla|soyle|motive|moral|konusalim|sohbet)\b/.test(n)) return true;
+    if (/\b(ne|nedir|nasil|neden|niye|kim|kimdir|nerede|hangi|kac|ne zaman|anlat|acikla|oner|tavsiye|sence|yorumla|soyle|motive|moral|konusalim|sohbet|merhaba|selam|nasilsin|gunaydin|iyi aksamlar|tesekkur|sag ol)\b/.test(n)) return true;
     if (/\b(mi|mu|mı|mü)(\s|$)/.test(n)) return true;
     return false;
   }
@@ -83,7 +122,7 @@
     var props = [];
     picks.forEach(function (r) {
       var it = r.it;
-      if (it.rec) return;   // tekrarlayan görevlerin tarihi planla değiştirilmez
+      if (it.rec) return;
       if (it.due && it.due < today) props.push({ op: 'due', id: it.id, text: it.text, from: it.due, due: today, note: 'süresi geçmiş → bugüne al' });
       else if (!it.due && r.q <= 2) props.push({ op: 'due', id: it.id, text: it.text, from: '', due: today, note: 'tarihsiz → bugüne planla' });
     });
@@ -102,16 +141,15 @@
       var it = r.it, due = it.due;
       if (due && /^\d{4}-\d{2}-\d{2}$/.test(due)) {
         if (due < today) put(r, today);
-        else if (load[due]) load[due].push(brief(r));     // tarihi bu hafta: yerinde kalır
-        else later.push(brief(r));                          // tarihi hafta dışı
+        else if (load[due]) load[due].push(brief(r));
+        else later.push(brief(r));
         return;
       }
       if (r.q === 4) { later.push(brief(r)); return; }
-      if (r.q === 1 || r.q === 3) { // acil: erkenden
+      if (r.q === 1 || r.q === 3) {
         for (i = 0; i < 7; i++) { d = TT.addDays(today, i); if (load[d].length < cap) { put(r, d); return; } }
         later.push(brief(r)); return;
       }
-      // önemli, tarihsiz: yarından başlayarak dengeli dağıt
       for (var k = 0; k < 7; k++) { d = TT.addDays(today, 1 + ((spread + k) % 6)); if (load[d].length < cap) { put(r, d); spread++; return; } }
       later.push(brief(r));
     });
@@ -124,9 +162,6 @@
     var all = rank(items, today);
     return { mode: 'first', today: today, total: all.length, pick: all.length ? brief(all[0]) : null, next: all.slice(1, 3).map(brief) };
   }
-
-  var QL = { 1: 'acil ve önemli', 2: 'önemli', 3: 'acil', 4: 'ertelenebilir' };
-  function line(t, today) { return '• ' + t.text + (t.why ? ' — ' + t.why : ''); }
 
   /** Modelsiz (kural tabanlı) düz metin; modelle birlikte listenin kendisi olarak da kullanılır */
   function render(plan, today) {
@@ -173,10 +208,10 @@
     if (plan.mode === 'plan_day') return plan.picks.map(function (t) { return t.text; });
     var a = []; plan.days.forEach(function (d) { d.tasks.forEach(function (t) { a.push(t.text); }); }); return a.slice(0, 8);
   }
-  /** Model istemi (az örnekli): yalnız verilen görev adlarıyla TEK cümle. Özgür özet 1B modelde uydurma üretiyordu. */
+  /** Plan özeti istemi */
   function buildPrompt(plan) {
     var first = plan.mode === 'first';
-    var sys = 'Sen "Turan" adında, askerî düzende çalışan bir Türk emir eri asistanısın. Görev adlarını AYNEN kullanarak komutana TEK kısa cümle yaz. '
+    var sys = 'Sen "Turan" adında saygılı ve doğal konuşan Türk yapay zeka asistanısın. Görev adlarını AYNEN kullanarak komutana TEK kısa cümle yaz. '
       + 'Verilen görevler dışında hiçbir şey ekleme, açıklama yapma, sayı yazma.\n'
       + (first
         ? 'Örnek: Görevler: Rapor yaz; Depo sayımı\nYanıt: Komutanım, önce rapor yaz görevine başlamanızı öneriyorum, ardından depo sayımı.\n'
@@ -185,7 +220,6 @@
           + 'Örnek: Görevler: Nöbet listesi\nYanıt: Komutanım, planınızı arz ediyorum: yalnızca nöbet listesi var.');
     return { system: sys, user: 'Görevler: ' + planNames(plan).join('; ') + '\nYanıt:', maxTokens: 70, temp: 0.1 };
   }
-  // Doğrulama: model çıktısındaki her içerik sözcüğü ya görev adlarından ya da bu kalıp sözlüğünden gelmeli; sayılar yalnız girdide varsa.
   var FRAME = ('komutanım komutanımız planınızı planınız plan arz ediyorum öncelikle önce ardından sonra sonrasında daha yalnızca sadece var bugün yarın hafta haftalık '
     + 'görev görevi görevine görevler görevleri görevlerini başlamanızı başlayın başlamak öneriyorum öneririm yapılacak yapılması edilecek tamamlayın tamamlanacak bitirin '
     + 'olarak ilk son şimdi devam ediniz edin etmenizi gerekiyor emredersiniz emrinizdeyim arz ederim ilgili işi işini '
@@ -193,7 +227,6 @@
   function stems(text) {
     return fold(text).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 4 && !/^\d+$/.test(w); }).map(function (w) { return w.slice(0, 5); });
   }
-  /** Çıktı yalnız verilen adları mı kullanıyor? { ok, unknown:[...] } */
   function grounded(text, names) {
     var allow = {}; stems(FRAME.join(' ') + ' ' + names.join(' ')).forEach(function (s) { allow[s] = 1; });
     var nums = {}; (names.join(' ').match(/\d+/g) || []).forEach(function (n) { nums[n] = 1; });
@@ -204,59 +237,227 @@
     return { ok: unk.length === 0, unknown: unk };
   }
 
-  // ---- Sohbet ön denetimi (model çağrılmadan, kural tabanlı) ----
-  var LIVE = /\b(hava( durumu)?|yagmur|kar yag|sicaklik|derece olacak|dolar|euro|avro|sterlin|doviz|kur(u|lar)?|altin|borsa|bitcoin|kripto|faiz|enflasyon|haber|gundem|son dakika|mac|skor|kim kazandi|puan durumu|trafik|secim|fiyat|kac lira|kac tl|bugun gunlerden|bugunun tarihi|tarih ne|ayin kaci|deprem)\b/;
-  var FACT = /\b(kimdir|kim|nedir|ne demek|nerede|neresi|nereye|hangisi|hangi|kac|ne zaman|nasil calisir|kac derece|kac yil|tarihte|kimin|baskent)\b/;
-  var SELF = /\b(ben|bana|beni|benim|bende|kendimi|yoruldum|moralim|uykum|canim|sen|seni|senin|sana)\b|(im|ım|um|üm)\b/;
-  var LIVE_REPLY = 'Komutanım, internet olmadan bu bilgiye erişemiyorum. Arz ederim.';
-  var FACT_REPLY = 'Komutanım, genel bilgi sorularında çevrimdışı modelim yanılabilir; doğrulanmış bilgi için “araştır: …” diyebilirsiniz. Arz ederim.';
-  /** 'live' | 'fact' | 'chat' — model yalnız 'chat' (sohbet, öğüt, moral) için çağrılır */
+  // ---- v1.9.0 Sohbet ön denetimi: genel bilgi kilidi (FACT_REPLY) KALDIRILDI ----
+  // Yalnızca anlık canlı internet verisi gerektiren sorular 'live' döner; diğer tüm sorular doğrudan yerel yapay zekaya ('chat') gider.
+  var LIVE = /\b(hava( durumu)?|yagmur|kar yag|sicaklik|derece olacak|dolar|euro|avro|sterlin|doviz|kur(u|lar)?|altin|borsa|bitcoin|kripto|faiz|enflasyon|haber|gundem|son dakika|mac|skor|kim kazandi|puan durumu|trafik|secim|fiyat|kac lira|kac tl|deprem)\b/;
+  var LIVE_REPLY = 'Komutanım, çevrimdışı olduğum için anlık canlı verilere erişemiyorum; internet bağlantısıyla “araştır: …” diyebilirsiniz. Arz ederim.';
+  var FACT_REPLY = '';
+  /** 'live' | 'chat' — v1.9.0: genel bilgi, açıklama, öğüt ve serbest sohbet doğrudan yerel modele gider */
   function chatKind(raw) {
     var n = fold(raw);
     if (LIVE.test(n)) return 'live';
-    if (FACT.test(n) && !SELF.test(n)) return 'fact';
     return 'chat';
   }
-  var CHAT_SYS = 'Sen "Turan" adında, askerî düzende çalışan bir Türk emir eri asistanısın. Kullanıcıya "komutanım" diye hitap et. En çok iki kısa cümle, düzgün Türkçe yaz. Kısa, doğru ve yardımsever ol; sayı ve isim uydurma.\n'
-    + 'Soru: Bugün çok yoruldum.\nYanıt: Anlıyorum komutanım; kısa bir mola verip su içmenizi öneririm.\n'
-    + 'Soru: Sen kimsin?\nYanıt: Ben Turan, emir eri asistanınızım komutanım; görev ve not işlerinizde emrinizdeyim.\n'
-    + 'Soru: Bana moral ver.\nYanıt: Komutanım, zorlukları adım adım aşarsınız; bugün tek bir görevi bitirmek bile büyük ilerlemedir.';
-  function buildChatPrompt(raw) { return { system: CHAT_SYS, user: 'Soru: ' + String(raw).trim() + '\nYanıt:', maxTokens: 80, temp: 0.1 }; }
-  /** Sohbet çıktısını temizler; sayı içeriyorsa ya da boşsa null (kural tabanlı yanıta düşülür) */
+
+  /** Canlı sistem/görev özeti (yalnızca açık görevler ve temel arayüz ayarları; Gizli Hat verisi ASLA dahil edilmez) */
+  function buildContextSummary(ctx) {
+    ctx = ctx || {};
+    var lines = [];
+    if (ctx.today) {
+      var dt = 'Tarih: ' + ctx.today + (ctx.weekday ? ' (' + ctx.weekday + ')' : '') + (ctx.time ? ', Saat: ' + ctx.time + ' (TSİ)' : '');
+      lines.push(dt);
+    }
+    var st = ctx.settings || {};
+    var thMap = { dark: 'koyu', light: 'açık', auto: 'otomatik' };
+    lines.push('Ayarlar: tema=' + (thMap[st.theme] || 'otomatik') + ', sesli yanıt=' + (st.autoSpeak ? 'açık' : 'kapalı') + ', sürekli dinleme=' + (st.contListen ? 'açık' : 'kapalı'));
+    var items = Array.isArray(ctx.items) ? ctx.items.filter(function (i) { return i && i.status === 'open'; }) : [];
+    var ranked = ctx.today ? rank(items, ctx.today) : items.map(function (it) { return { it: it, q: 2, why: '' }; });
+    var urg = items.filter(function (i) { return i.prio === 'acil'; }).length;
+    if (!ranked.length) {
+      lines.push('Açık görevler: yok (liste boş).');
+    } else {
+      lines.push('Açık görevler (' + ranked.length + ' toplam, ' + urg + ' acil):');
+      ranked.slice(0, 8).forEach(function (r, idx) {
+        var it = r.it;
+        var tags = [];
+        if (it.prio === 'acil') tags.push('acil');
+        if (it.imp) tags.push('önemli');
+        if (it.due) tags.push('son:' + it.due);
+        var txt = String(it.text || '').replace(/\s+/g, ' ').slice(0, 60);
+        lines.push((idx + 1) + '. ' + txt + (tags.length ? ' [' + tags.join(', ') + ']' : ''));
+      });
+    }
+    var out = lines.join('\n');
+    return out.length > 900 ? out.slice(0, 897) + '…' : out;
+  }
+
+  /** Çok turlu konuşma geçmişini bağlam penceresine (2048 token) sığacak şekilde kırpar */
+  function trimHistory(history, maxTurns, maxChars) {
+    maxTurns = maxTurns || 5;
+    maxChars = maxChars || 1100;
+    if (!Array.isArray(history) || !history.length) return [];
+    var clean = history.filter(function (m) {
+      return m && (m.role === 'user' || m.role === 'assistant') && String(m.text || '').trim();
+    }).map(function (m) {
+      var t = String(m.text).replace(/\s+/g, ' ').trim();
+      if (t.length > 260) t = t.slice(0, 257) + '…';
+      return { role: m.role, text: t };
+    });
+    var slice = clean.slice(-(maxTurns * 2));
+    var total = slice.reduce(function (acc, m) { return acc + m.text.length + 12; }, 0);
+    while (slice.length > 2 && total > maxChars) {
+      var drop = slice.shift();
+      total -= (drop.text.length + 12);
+    }
+    return slice;
+  }
+
+  var CONV_SYS_HEAD = "Sen \"Turan\" adında doğal, sıcak ve saygılı konuşan Türk yapay zeka asistanısın. Kullanıcıya \"komutanım\" diye hitap et. Normal bir insan gibi akıcı, anlaşılır ve yardımsever Türkçe konuş; düz robotik kalıplardan kaçın. Genel bilgi, açıklama, tavsiye, planlama ve günlük sohbet sorularını doğrudan ve net yanıtla. Bilmediğin bir şey olursa dürüstçe söyle.\nKullanıcı bir görev/plan/ayar değişikliği isterse, doğal yanıtının EN SONUNA şu biçimde eylem etiketi ekle (sohbet/bilgi sorularında etiket EKLEME):\n[[EYLEM:{\"tur\":\"gorev_ekle\",\"metin\":\"...\",\"acil\":false,\"onemli\":false,\"tarih\":\"YYYY-AA-GG\"}]]\n[[EYLEM:{\"tur\":\"gorev_tamamla\",\"hedef\":\"...\"}]]\n[[EYLEM:{\"tur\":\"gorev_oncelik\",\"hedef\":\"...\",\"acil\":true}]]\n[[EYLEM:{\"tur\":\"gorev_sil\",\"hedef\":\"...\"}]]\n[[EYLEM:{\"tur\":\"plan_gun\"}]] veya [[EYLEM:{\"tur\":\"plan_hafta\"}]] veya [[EYLEM:{\"tur\":\"hedef_bol\",\"hedef\":\"...\"}]]\n[[EYLEM:{\"tur\":\"tema\",\"deger\":\"dark|light|auto\"}]]\n[[EYLEM:{\"tur\":\"ayar\",\"anahtar\":\"autoSpeak|contListen\",\"deger\":true}]]\n[[EYLEM:{\"tur\":\"sekme\",\"hedef\":\"open|research|arsiv|archive|settings|help|gizli\"}]]";
+
+  /** v1.9.0 Çok turlu, bağlam farkındalıklı doğal sohbet istemi (2048 token güvenli) */
+  function buildConversationalPrompt(raw, ctx, history) {
+    var summary = buildContextSummary(ctx);
+    var system = CONV_SYS_HEAD + (summary ? '\n\nGüncel durum:\n' + summary : '');
+    var q = String(raw || '').trim();
+    if (q.length > 500) q = q.slice(0, 500);
+    // Toplam karakter bütçesi <= 3100 (~1150 token + 280 çıkış < 2048)
+    var histBudget = Math.max(240, 3100 - system.length - q.length - 80);
+    var hist = trimHistory(history, 5, Math.min(1100, histBudget));
+    var userParts = [];
+    if (hist.length) {
+      userParts.push('Önceki konuşma:');
+      hist.forEach(function (m) { userParts.push((m.role === 'user' ? 'Komutan: ' : 'Turan: ') + m.text); });
+      userParts.push('');
+    }
+    userParts.push('Komutan: ' + q);
+    userParts.push('Turan:');
+    return { system: system, user: userParts.join('\n'), maxTokens: 280, temp: 0.45 };
+  }
+
+  /** Geriye dönük uyumlu tek turlu sohbet istemi */
+  function buildChatPrompt(raw, ctx, history) {
+    return buildConversationalPrompt(raw, ctx, history);
+  }
+
+  var ALLOWED_ACTIONS = {
+    gorev_ekle: 1, gorev_tamamla: 1, gorev_oncelik: 1, gorev_sil: 1,
+    hatirlat: 1, plan_gun: 1, plan_hafta: 1, hedef_bol: 1,
+    tema: 1, ayar: 1, sekme: 1
+  };
+  var ALLOWED_VIEWS = { open: 1, research: 1, arsiv: 1, archive: 1, settings: 1, help: 1, gizli: 1 };
+  var ALLOWED_THEMES = { dark: 1, light: 1, auto: 1 };
+  var ALLOWED_SETTINGS = { autoSpeak: 1, contListen: 1, wakeWord: 1 };
+
+  function sanitizeAction(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    var tur = String(obj.tur || '').trim().toLowerCase();
+    if (!ALLOWED_ACTIONS[tur]) return null;
+    if (tur === 'gorev_ekle') {
+      var metin = String(obj.metin || '').trim().slice(0, 140);
+      if (!metin) return null;
+      var tarih = typeof obj.tarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.tarih.trim()) ? obj.tarih.trim() : '';
+      return { tur: tur, metin: metin, acil: !!obj.acil, onemli: !!obj.onemli, tarih: tarih };
+    }
+    if (tur === 'gorev_tamamla' || tur === 'gorev_sil') {
+      var h = String(obj.hedef || '').trim().slice(0, 100);
+      if (!h || (tur === 'gorev_sil' && /\b(tum\w*|hepsi\w*|butun\w*|her\s+sey\w*|tamam\w*)\b/.test(fold(h)))) return null;
+      return { tur: tur, hedef: h };
+    }
+    if (tur === 'gorev_oncelik') {
+      var hp = String(obj.hedef || '').trim().slice(0, 100);
+      if (!hp) return null;
+      var act = { tur: tur, hedef: hp };
+      if (typeof obj.acil === 'boolean') act.acil = obj.acil;
+      if (typeof obj.onemli === 'boolean') act.onemli = obj.onemli;
+      if (act.acil == null && act.onemli == null) act.acil = true;
+      return act;
+    }
+    if (tur === 'hatirlat') {
+      var hm = String(obj.metin || '').trim().slice(0, 140);
+      var hz = String(obj.zaman || '').trim().slice(0, 80);
+      if (!hm) return null;
+      return { tur: tur, metin: hm, zaman: hz };
+    }
+    if (tur === 'plan_gun' || tur === 'plan_hafta') return { tur: tur };
+    if (tur === 'hedef_bol') {
+      var hb = String(obj.hedef || '').trim().slice(0, 100);
+      if (!hb) return null;
+      return { tur: tur, hedef: hb };
+    }
+    if (tur === 'tema') {
+      var d = String(obj.deger || '').trim().toLowerCase();
+      if (d === 'koyu' || d === 'karanlik') d = 'dark';
+      if (d === 'acik' || d === 'aydinlik') d = 'light';
+      if (d === 'otomatik') d = 'auto';
+      return ALLOWED_THEMES[d] ? { tur: tur, deger: d } : null;
+    }
+    if (tur === 'ayar') {
+      var k = String(obj.anahtar || '').trim();
+      if (!ALLOWED_SETTINGS[k] || typeof obj.deger !== 'boolean') return null;
+      return { tur: tur, anahtar: k, deger: obj.deger };
+    }
+    if (tur === 'sekme') {
+      var v = String(obj.hedef || '').trim().toLowerCase();
+      return ALLOWED_VIEWS[v] ? { tur: tur, hedef: v } : null;
+    }
+    return null;
+  }
+
+  /** Model çıktısından [[EYLEM:{...}]] etiketlerini güvenli biçimde ayıklar ve konuşma/ekran metninden temizler */
+  function parseActionTags(rawText) {
+    var s = String(rawText || '');
+    var actions = [];
+    var clean = s.replace(/\[\[\s*EYLEM\s*:\s*(\{[\s\S]*?\})\s*\]\]/gi, function (_, jsonStr) {
+      try {
+        var parsed = JSON.parse(jsonStr);
+        var safe = sanitizeAction(parsed);
+        if (safe) actions.push(safe);
+      } catch (e) { /* bozuk JSON sessizce atlanır */ }
+      return '';
+    });
+    // Kapanmamış veya bozuk [[EYLEM:... kalıntılarını da kullanıcıdan temizle
+    clean = clean.replace(/\[\[\s*EYLEM[\s\S]*$/gi, '');
+    return { text: clean.trim(), actions: actions.slice(0, 3) };
+  }
+
+  /** Doğal sohbet çıktısını temizler: eylem etiketlerini ayırır, markdown gürültüsünü temizler, sayıları korur */
+  function tidyConversational(rawText) {
+    var parsed = parseActionTags(rawText);
+    var t = parsed.text
+      .replace(/^\s*(?:Turan|Yanıt|Asistan)\s*:\s*/i, '')
+      .split(/\n\s*(?:Komutan|Soru|Kullanıcı)\s*:/i)[0]
+      .replace(/\*\*|[\`#]/g, '')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (t.length > 720) t = t.slice(0, 720).replace(/\s+\S*$/, '') + '…';
+    return { text: t, actions: parsed.actions };
+  }
+
+  /** Geriye dönük uyumlu sohbet temizleyici */
   function tidyChat(text, raw) {
-    var t = tidyNarrative(String(text || '').replace(/^\s*Yanıt:\s*/i, '').split(/\n\s*Soru:/)[0]);
-    var parts = t.match(/[^.!?]+[.!?]+/g) || (t ? [t] : []);
-    // sorunun yankısını at ("Komutanım, Python nedir?")
+    var res = tidyConversational(text);
+    var t = res.text.replace(/\s*\n+\s*/g, ' ').trim();
+    if (!t) return null;
+    var parts = t.match(/[^.!?]+[.!?]+/g) || [t];
     if (parts.length > 1 && /\?$/.test(parts[0].trim())) parts.shift();
-    t = parts.slice(0, 2).join(' ').replace(/\s+/g, ' ').trim();
-    if (!t || /\d/.test(t) && !/\d/.test(raw)) return null;
+    t = parts.join(' ').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
     if (!/komutan/i.test(t)) t = 'Komutanım, ' + t.charAt(0).toLocaleLowerCase('tr-TR') + t.slice(1);
+    void raw;
     return t;
   }
 
   function buildBreakdownPrompt(goal) {
-    return { system: 'Sen "Turan" adında, askerî düzende çalışan bir Türk emir eri asistanısın. Komutanın hedefini 3 ile 5 arasında kısa, somut, sırayla yapılacak adıma böl. '
+    return { system: 'Sen "Turan" adında saygılı Türk yapay zeka asistanısın. Komutanın hedefini 3 ile 5 arasında kısa, somut, sırayla yapılacak adıma böl. '
       + 'YALNIZCA numaralı liste yaz ("1. ...", "2. ..."); her adım en çok 8 kelime, düzgün Türkçe. Başka açıklama yazma.', user: 'Hedef: ' + goal, maxTokens: 140, temp: 0.1 };
   }
-  /** Model çıktısından adımları ayıklar */
   function parseSteps(text, max) {
     var out = [], seen = {};
     String(text || '').split(/\n+/).forEach(function (l) {
       var m = l.match(/^\s*(?:\d{1,2}\s*[.)]|[-*•])\s*(.+?)\s*$/); if (!m) return;
-      var s = m[1].replace(/\*\*/g, '').replace(/[`_]/g, '').replace(/\s+/g, ' ').replace(/[.;:]+$/, '').trim();
+      var s = m[1].replace(/\*\*/g, '').replace(/[\`_]/g, '').replace(/\s+/g, ' ').replace(/[.;:]+$/, '').trim();
       if (s.length < 4 || s.length > 90) return;
       var k = fold(s); if (seen[k]) return; seen[k] = 1;
       out.push(s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1));
     });
     return out.slice(0, max || 5);
   }
-  /** Adımlardan eklenecek görev önerileri (kullanıcı onaylayınca eklenir) */
   function breakdownProposals(goal, steps, today) {
     return steps.map(function (s, i) { return { op: 'add', text: s, detail: 'Hedef: ' + goal, due: TT.addDays(today, i), note: label(TT.addDays(today, i), today) }; });
   }
-  /** Modelin 3 cümlelik özetini güvenli biçimde kısaltır (liste/markdown/uzun çıktıyı ayıkla) */
   function tidyNarrative(text) {
-    var t = String(text || '').replace(/\*\*|[`#]/g, '').replace(/\s*\n+\s*/g, ' ').trim();
+    var t = String(text || '').replace(/\*\*|[\`#]/g, '').replace(/\s*\n+\s*/g, ' ').trim();
     var parts = t.match(/[^.!?]+[.!?]+/g) || (t ? [t] : []);
     t = parts.slice(0, 3).join(' ').replace(/\s+/g, ' ').trim();
     if (t.length > 360) t = t.slice(0, 360).replace(/\s+\S*$/, '') + '…';
@@ -265,6 +466,16 @@
   function describeProposals(props) {
     return props.map(function (p) { return p.op === 'add' ? '➕ ' + p.text + ' — ' + p.note : '📅 ' + p.text + ' — ' + p.note; }).join('\n');
   }
-  return { detect: detect, looksLikeChat: looksLikeChat, rank: rank, planDay: planDay, planWeek: planWeek, first: first, render: render, speak: speak, planNames: planNames, grounded: grounded, chatKind: chatKind, buildChatPrompt: buildChatPrompt, tidyChat: tidyChat, LIVE_REPLY: LIVE_REPLY, FACT_REPLY: FACT_REPLY, buildPrompt: buildPrompt,
-    buildBreakdownPrompt: buildBreakdownPrompt, parseSteps: parseSteps, breakdownProposals: breakdownProposals, tidyNarrative: tidyNarrative, describeProposals: describeProposals, fold: fold, label: label };
+  return {
+    detect: detect, detectSystemAction: detectSystemAction, looksLikeChat: looksLikeChat,
+    rank: rank, planDay: planDay, planWeek: planWeek, first: first, render: render, speak: speak,
+    planNames: planNames, grounded: grounded, chatKind: chatKind,
+    buildContextSummary: buildContextSummary, trimHistory: trimHistory,
+    buildConversationalPrompt: buildConversationalPrompt, parseActionTags: parseActionTags,
+    tidyConversational: tidyConversational, buildChatPrompt: buildChatPrompt, tidyChat: tidyChat,
+    LIVE_REPLY: LIVE_REPLY, FACT_REPLY: FACT_REPLY, buildPrompt: buildPrompt,
+    buildBreakdownPrompt: buildBreakdownPrompt, parseSteps: parseSteps,
+    breakdownProposals: breakdownProposals, tidyNarrative: tidyNarrative,
+    describeProposals: describeProposals, fold: fold, label: label
+  };
 });
