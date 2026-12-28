@@ -43,7 +43,7 @@
     if ((m = n.match(/^(?:turan\s*,?\s*)?(?:su\s+)?(?:hedefi|isi|gorevi)?\s*planla\s*[:,]\s*(.{3,100})$/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
     if ((m = n.match(/^(?:turan\s*,?\s*)?(.{3,80}?)\s+icin\s+(?:bir\s+)?(?:calisma\s+)?(?:plan|yol haritasi|adim listesi)\w*\s+(?:yap|cikar|hazirla|ver)/)) && !/\b(bugun|yarin|hafta|haftalik|gunluk|benim)\b/.test(m[1])) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
     if (/\b(haftalik (?:calisma |is )?plan\w*|haftalik program\w*|bu hafta(?:yi)? (?:benim )?(?:icin )?plan\w*|haftayi (?:benim icin )?plan\w*|haftami plan\w*|hafta plani)\b/.test(n)) return { mode: 'plan_week' };
-    if (/\b(gunluk (?:calisma |is )?plan\w*|bugunku plan\w*|bugun (?:benim )?icin (?:bir )?plan\w*|bugunu (?:benim icin )?(?:planla\w*|duzenle\w*)|gunumu (?:planla\w*|duzenle\w*)|gun plani|planimi (?:hazirla|cikar|yap|ver|arz)|plan (?:hazirla|cikar|yap)$|bugun ne yapayim|bugun neler yapmaliyim)\b/.test(n)) return { mode: 'plan_day' };
+    if (/\b(gunluk (?:calisma |is )?plan\w*|bugunku plan\w*|bugun (?:benim )?icin (?:bir )?plan\w*|bugunu (?:benim icin )?(?:planla\w*|duzenle\w*)|gunumu (?:planla\w*|duzenle\w*)|gun plani|planimi (?:hazirla|cikar|yap|ver|arz)|plan (?:hazirla|cikar|yap)$|bugun (?:ne|neler) yap(?:ayim|maliyim))\b/.test(n)) return { mode: 'plan_day' };
     if (/\b(once hangi\w*|hangi gorev\w* basla\w*|hangisinden basla\w*|hangisiyle basla\w*|neyle basla\w*|ilk(?:\s+olarak)? hangi|onceligim ne|oncelik sirasi|ne yapmaliyim once|simdi ne yapayim)\b/.test(n)) return { mode: 'first' };
     return null;
   }
@@ -65,7 +65,7 @@
     var n = fold(raw), m;
     if (!n) return null;
     // Düşünme / sohbet kipi (Hızlı / Orta Düşünme / Sosyal-Sohbet)
-    if (/\b(hizli\s+(?:mod|kip|sohbet|yanit)\w*)\s*(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'fast' };
+    if (/\b(hizli\s+(?:dusunme|mod|kip|sohbet|yanit)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'fast' };
     if (/\b(orta\s+(?:dusunme|mod|kip|sohbet)\w*|dengeli\s+(?:mod|kip|sohbet)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'balanced' };
     if (/\b(sosyal\s+(?:sohbet|mod|kip)\w*|samimi\s+(?:sohbet|mod)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'social' };
     // Tema değiştirme
@@ -88,11 +88,11 @@
     if (/\b(acik\s+isler|ana\s+ekran\w*|gorev\s+listesi)\s+(?:sekme\w*|ekran\w*)?\s*(?:gec|ac|don|goster)\b/.test(n)) return { type: 'tab', view: 'open' };
     if (/\b(yardim)\s+(?:sekme\w*|ekran\w*)\s*(?:gec|ac|goster)\b/.test(n)) return { type: 'tab', view: 'help' };
     // Görev öncelik değiştirme
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+acil\s+(?:yap|isaretle|olarak\s+isaretle|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: true };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+onemli\s+(?:yap|isaretle|olarak\s+isaretle|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), imp: true };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isinin|gorevinin|isini|gorevini)\s+aciliyet\w*\s+(?:kaldir|cikar|al)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+acil\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: true };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+onemli\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), imp: true };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isinin|gorevinin|isini|gorevini)\s+aciliyet\w*\s+(?:kaldir\w*|cikar\w*|al\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
     // Tekil görev silme (toplu silmeye asla izin verilmez)
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|notunu|hatirlatmasini)\s+sil\b/))) {
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|notunu|hatirlatmasini)\s+sil(?:er|ebilir)?\b/))) {
       var tg = cleanTarget(raw, m[1]);
       if (tg && !/\b(tum\w*|hepsi\w*|butun\w*|her\s+sey\w*|tamam\w*)\b/.test(fold(tg))) return { type: 'task_delete', target: tg };
     }
@@ -260,12 +260,19 @@
   // ---- v1.9.0 Sohbet ön denetimi: genel bilgi kilidi (FACT_REPLY) KALDIRILDI ----
   // Yalnızca anlık canlı internet verisi gerektiren sorular 'live' döner; diğer tüm sorular doğrudan yerel yapay zekaya ('chat') gider.
   var LIVE = /\b(hava( durumu)?|yagmur|kar yag|sicaklik|derece olacak|dolar|euro|avro|sterlin|doviz|kur(u|lar)?|altin|borsa|bitcoin|kripto|faiz|enflasyon|haber|gundem|son dakika|mac|skor|kim kazandi|puan durumu|trafik|secim|fiyat|kac lira|kac tl|deprem)\b/;
+  var LIVE_STRICT = /\b(hava durumu|derece olacak|kac derece|kac lira|kac tl|son dakika|puan durumu|kim kazandi|mac skoru|skor|trafik durumu|doviz kuru|dolar kuru|euro kuru|altin fiyat\w*|oldu mu)\b/;
+  var LIVE_NOW = /\b(bugun|yarin|su an|simdi|anlik|guncel|ne kadar|fiyat\w*|kuru|kac dolar|kac euro|kac tl|kac lira|oldu mu|son dakika|kacta)\b/;
+  var CONCEPTUAL = /\b(nedir|ne demek|nasil\s+(?:olusur|calisir|yagar|yapilir|hesaplanir|islenir|kurulur|gerceklesir)|neden\s+(?:olur|olusur|yagar)|hangi\s+ulke\w*|tarihce\w*|mantigi|farki|acikla\w*|anlat\w*|tanim\w*|kavram\w*)\b/;
   var LIVE_REPLY = 'Komutanım, çevrimdışı olduğum için anlık canlı verilere erişemiyorum; internet bağlantısıyla “araştır: …” diyebilirsiniz. Arz ederim.';
   var FACT_REPLY = '';
-  /** 'live' | 'chat' — v1.9.0: genel bilgi, açıklama, öğüt ve serbest sohbet doğrudan yerel modele gider */
+  /** 'live' | 'chat' — v1.9.2: kavramsal genel bilgi soruları ('Bitcoin nedir?', 'Deprem nasıl oluşur?') yerel modele gider; yalnız anlık canlı veri 'live' döner */
   function chatKind(raw) {
     var n = fold(raw);
-    if (LIVE.test(n)) return 'live';
+    if (LIVE_STRICT.test(n)) return 'live';
+    if (LIVE.test(n)) {
+      if (CONCEPTUAL.test(n) && !LIVE_NOW.test(n)) return 'chat';
+      return 'live';
+    }
     return 'chat';
   }
 

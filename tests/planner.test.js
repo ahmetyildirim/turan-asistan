@@ -191,5 +191,16 @@ eq('style default balanced', P.buildConversationalPrompt('Merhaba', ctx, []).sty
 // --- ağ/köprü yok ---
 const src = require('fs').readFileSync(path.join(SRC, 'planner.js'), 'utf8');
 eq('planner.js no network/bridge', /fetch\(|XMLHttpRequest|TuranNative|WebSocket/i.test(src), false);
+// v1.9.2 regresyon: kavramsal sorular canlı veri kilidine takılmaz, hızlı sohbet/düşünme kipi ve kibar görev komutları tanınır
+eq('v1.9.2 chatKind Bitcoin nedir → chat', P.chatKind('Bitcoin nedir?'), 'chat');
+eq('v1.9.2 chatKind Deprem nasıl oluşur → chat', P.chatKind('Deprem nasıl oluşur?'), 'chat');
+eq('v1.9.2 chatKind Enflasyon nedir → chat', P.chatKind('Enflasyon nedir, kısaca açıklar mısın?'), 'chat');
+eq('v1.9.2 chatKind Bugün deprem oldu mu → live', P.chatKind('Bugün deprem oldu mu?'), 'live');
+eq('v1.9.2 chatKind Bugün dolar kaç lira → live', P.chatKind('Bugün dolar kaç lira?'), 'live');
+eq('v1.9.2 sysAction hızlı sohbet moduna geç', P.detectSystemAction('hızlı sohbet moduna geç')?.value, 'fast');
+eq('v1.9.2 sysAction hızlı düşünme moduna geç', P.detectSystemAction('hızlı düşünme moduna geç')?.value, 'fast');
+eq('v1.9.2 detect bugün ne yapmalıyım', P.detect('bugün ne yapmalıyım')?.mode, 'plan_day');
+eq('v1.9.2 sysAction kibar acil yap', P.detectSystemAction('rapor görevini acil yapabilir misin?')?.type, 'reprioritize');
+eq('v1.9.2 sysAction kibar tekil sil', P.detectSystemAction('deneme görevini siler misin?')?.type, 'task_delete');
 console.log(fail ? '\nBAŞARISIZ: ' + fail : '\nTÜM TESTLER GEÇTİ');
 process.exit(fail ? 1 : 0);

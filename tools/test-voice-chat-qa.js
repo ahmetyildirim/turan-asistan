@@ -77,6 +77,15 @@ const DIALOGUE_CASES = [
   ['Bugün günlerden ne?', 'llm_chat', r => /2026-12-27/.test(r.pr.system)],
   ['Moralim biraz bozuk, sohbet edelim mi?', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
   // Canlı internet verisi: dürüst çevrimdışı yanıtı
+  ['Bitcoin nedir?', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
+  ['Deprem nasıl oluşur?', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
+  ['Enflasyon nedir, kısaca açıklar mısın?', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
+  ['hızlı sohbet moduna geç', 'sys', r => r.sys.type === 'chatStyle' && r.sys.value === 'fast'],
+  ['hızlı düşünme moduna geç', 'sys', r => r.sys.type === 'chatStyle' && r.sys.value === 'fast'],
+  ['çoran bugün ne yapmalıyım', 'plan', r => r.pln.mode === 'plan_day'],
+  ['rapor görevini acil yapabilir misin?', 'sys', r => r.sys.type === 'reprioritize' && r.sys.acil === true && /rapor/i.test(r.sys.target)],
+  ['deneme görevini siler misin?', 'sys', r => r.sys.type === 'task_delete' && /deneme/i.test(r.sys.target)],
+  ['Bugün deprem oldu mu?', 'live_offline', r => true],
   ['Dolar kaç lira?', 'live_offline', r => true],
   ['Yarın hava durumu nasıl?', 'live_offline', r => true],
   // Açık görev/hatırlatma komutları
