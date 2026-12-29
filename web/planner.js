@@ -91,6 +91,7 @@
     if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+acil\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: true };
     if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+onemli\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), imp: true };
     if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isinin|gorevinin|isini|gorevini)\s+aciliyet\w*\s+(?:kaldir\w*|cikar\w*|al\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+(?:acil\s+degil\s+yap\w*|acilden\s+cikar\w*|normal\s+yap\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
     // Tekil görev silme (toplu silmeye asla izin verilmez)
     if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|notunu|hatirlatmasini)\s+sil(?:er|ebilir)?\b/))) {
       var tg = cleanTarget(raw, m[1]);
@@ -259,10 +260,10 @@
 
   // ---- v1.9.0 Sohbet ön denetimi: genel bilgi kilidi (FACT_REPLY) KALDIRILDI ----
   // Yalnızca anlık canlı internet verisi gerektiren sorular 'live' döner; diğer tüm sorular doğrudan yerel yapay zekaya ('chat') gider.
-  var LIVE = /\b(hava( durumu)?|yagmur|kar yag|sicaklik|derece olacak|dolar|euro|avro|sterlin|doviz|kur(u|lar)?|altin|borsa|bitcoin|kripto|faiz|enflasyon|haber|gundem|son dakika|mac|skor|kim kazandi|puan durumu|trafik|secim|fiyat|kac lira|kac tl|deprem)\b/;
-  var LIVE_STRICT = /\b(hava durumu|derece olacak|kac derece|kac lira|kac tl|son dakika|puan durumu|kim kazandi|mac skoru|skor|trafik durumu|doviz kuru|dolar kuru|euro kuru|altin fiyat\w*|oldu mu)\b/;
+  var LIVE = /\b(hava( durumu)?|yagmur|kar yag|sicaklik|derece olacak|dolar|euro|avro|sterlin|doviz|kur(u|lar)?|altin|borsa|bitcoin|kripto|faiz|enflasyon|haber|gundem|son dakika|mac(?:i|in|ta|lar\w*)?|skor|kim kazandi|puan durumu|trafik|secim|fiyat|kac lira|kac tl|deprem)\b/;
+  var LIVE_STRICT = /\b(hava durumu|derece olacak|kac derece|kac lira|kac tl|son dakika|puan durumu|kim kazandi|mac skoru|kac kac|skor|trafik durumu|doviz kuru|dolar kuru|euro kuru|altin fiyat\w*|oldu mu)\b/;
   var LIVE_NOW = /\b(bugun|yarin|su an|simdi|anlik|guncel|ne kadar|fiyat\w*|kuru|kac dolar|kac euro|kac tl|kac lira|oldu mu|son dakika|kacta)\b/;
-  var CONCEPTUAL = /\b(nedir|ne demek|nasil\s+(?:olusur|calisir|yagar|yapilir|hesaplanir|islenir|kurulur|gerceklesir)|neden\s+(?:olur|olusur|yagar)|hangi\s+ulke\w*|tarihce\w*|mantigi|farki|acikla\w*|anlat\w*|tanim\w*|kavram\w*)\b/;
+  var CONCEPTUAL = /\b(nedir|ne demek|nasil\s+(?:olusur|calisir|yagar|yapilir|hesaplanir|islenir|kurulur|gerceklesir)|neden\s+(?:olur|olusur|yagar)|hangi\s+ulke\w*|tarihce\w*|mantigi|farki|acikla\w*|anlat\w*|tanim\w*|kavram\w*|atom\w*|element\w*|kimya\w*|fizik\w*|ozellig\w*|ozellik\w*|sembol\w*)\b/;
   var LIVE_REPLY = 'Komutanım, çevrimdışı olduğum için anlık canlı verilere erişemiyorum; internet bağlantısıyla “araştır: …” diyebilirsiniz. Arz ederim.';
   var FACT_REPLY = '';
   /** 'live' | 'chat' — v1.9.2: kavramsal genel bilgi soruları ('Bitcoin nedir?', 'Deprem nasıl oluşur?') yerel modele gider; yalnız anlık canlı veri 'live' döner */

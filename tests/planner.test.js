@@ -202,5 +202,8 @@ eq('v1.9.2 sysAction hızlı düşünme moduna geç', P.detectSystemAction('hız
 eq('v1.9.2 detect bugün ne yapmalıyım', P.detect('bugün ne yapmalıyım')?.mode, 'plan_day');
 eq('v1.9.2 sysAction kibar acil yap', P.detectSystemAction('rapor görevini acil yapabilir misin?')?.type, 'reprioritize');
 eq('v1.9.2 sysAction kibar tekil sil', P.detectSystemAction('deneme görevini siler misin?')?.type, 'task_delete');
+eq('v1.9.3 chatKind Altın atom numarası → chat', P.chatKind('Altın elementinin atom numarası kaçtır'), 'chat');
+eq('v1.9.3 chatKind Fenerbahçe maçı kaç kaç bitti → live', P.chatKind('Fenerbahçe maçı kaç kaç bitti'), 'live');
+eq('v1.9.3 sysAction acil değil yap', P.detectSystemAction('sunum görevini acil değil yap')?.acil, false);
 console.log(fail ? '\nBAŞARISIZ: ' + fail : '\nTÜM TESTLER GEÇTİ');
 process.exit(fail ? 1 : 0);

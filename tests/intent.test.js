@@ -169,6 +169,9 @@ eq('uyanma sözcüğünü kapat', P('Turan, uyanma sözcüğünü kapat').slots,
   eq('sohbet: parse hâlâ görev', I('yarın toner sayımı görevi ekle'), 'task_add');
 }
 
+eq('v1.9.3 soru cümlesi bitti task_close olmaz', I('Osmanlı Devleti ne zaman bitti'), 'unknown');
+eq('v1.9.3 maç sorusu bitti task_close olmaz', I('Fenerbahçe maçı kaç kaç bitti'), 'unknown');
+eq('v1.9.3 Eisenhower açıklaması matrix olmaz', I('Eisenhower matrisini kısaca anlatır mısın'), 'unknown');
 console.log(`\n${n - fail}/${n} geçti`);
 
 process.exit(fail ? 1 : 0);

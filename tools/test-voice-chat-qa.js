@@ -85,6 +85,13 @@ const DIALOGUE_CASES = [
   ['çoran bugün ne yapmalıyım', 'plan', r => r.pln.mode === 'plan_day'],
   ['rapor görevini acil yapabilir misin?', 'sys', r => r.sys.type === 'reprioritize' && r.sys.acil === true && /rapor/i.test(r.sys.target)],
   ['deneme görevini siler misin?', 'sys', r => r.sys.type === 'task_delete' && /deneme/i.test(r.sys.target)],
+  // v1.9.3: Vosk noktalama ('?') olmadan gelen soru cümleleri task_close/matrix tarafından yutulmamalı
+  ['Osmanlı Devleti ne zaman bitti', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
+  ['Fenerbahçe maçı kaç kaç bitti', 'live_offline', r => true],
+  ['Bu film nasıl bitti', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
+  ['eyzenhaver matrisini kısaca anlatır mısın', 'llm_chat', r => /Eisenhower/i.test(r.norm)],
+  ['Altın elementinin atom numarası kaçtır', 'llm_chat', r => !/EYLEM/.test(r.pr.system)],
+  ['sunum görevini acil değil yap', 'sys', r => r.sys.type === 'reprioritize' && r.sys.acil === false && /sunum/i.test(r.sys.target)],
   ['Bugün deprem oldu mu?', 'live_offline', r => true],
   ['Dolar kaç lira?', 'live_offline', r => true],
   ['Yarın hava durumu nasıl?', 'live_offline', r => true],

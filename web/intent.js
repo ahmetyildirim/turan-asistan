@@ -309,7 +309,7 @@
     if (/haftalık özet|haftayı özetle|haftanın özeti/.test(l)) return R('weekly');
     // v1.5.2 Acil/Önemli (Eisenhower) matrisi görünümü
     var fm = fold(l);
-    if (/matris|eisenhower|aysenhover|acil\s*(ve\s*|\/\s*)?onemli\s*(tablo|gorunum|ekran|liste)/.test(fm) && !/(kaydet|ekle|hatirlat)$/.test(fm))
+    if (/matris|eisenhower|aysenhover|acil\s*(ve\s*|\/\s*)?onemli\s*(tablo|gorunum|ekran|liste)/.test(fm) && !/(kaydet|ekle|hatirlat)$/.test(fm) && !/\b(nedir|ne demek|nasil|anlat\w*|acikla\w*|tanim\w*|carpim\w*|mantig\w*|ornek\w*)\b/.test(fm))
       return R('matrix', { show: !/(kapat|gizle|kaldir)/.test(fm) });
     if (/^(listeye don|liste gorunumu(ne)?( don| gec)?|listeye gec)\b/.test(fm)) return R('matrix', { show: false });
     // listele / oku
@@ -335,9 +335,10 @@
       var txt = w.rest.replace(/^(?:için|de|da)\s+/i, '').replace(/\s+(?:için)$/i, '').trim();
       return R('remind', { text: cap(stripTaskWords(txt)) || 'Hatırlatma', at: w.at, acil: acil });
     }
-    // görev kapatma
+    // görev kapatma (v1.9.3: soru cümleleri — Vosk '?' üretmese bile — task_close olarak yutulmaz)
     var tc = t.replace(/^(?:şu|bu)\s+(?:işi|görevi|konuyu)\s+/i, '');
-    if ((m = tc.match(reCloseHead)) || (m = tc.match(reCloseTail))) {
+    var isCloseQ = /\?$/.test(t) || /\b(ne zaman|kac|kacta|kaca|kaci|kacinci|nasil|kim|kimdir|nerede|neden|nicin|niye|hangi)\b/.test(fm) || /\s(mi|mu)$/.test(fm);
+    if (!isCloseQ && ((m = tc.match(reCloseHead)) || (m = tc.match(reCloseTail)))) {
       var q = stripTaskWords(m[1]).replace(/\s+(ı|i|u|ü|yı|yi|nı|ni)$/i, '');
       if (q && !/^(görev|iş|bunu|onu)$/i.test(q)) return R('task_close', { q: q });
       return R('task_close', { q: '' }, 0.6);
