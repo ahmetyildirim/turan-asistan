@@ -1579,13 +1579,13 @@
     if (Date.now() - q.at > (q.type === 'plan_apply' ? 600000 : 90000)) { pendingQ = null; hidePlanCard(); return false; }
     if (q.type === 'plan_apply' || q.type === 'plan_goal') {
       var npp = TI.parse(raw, {});
-      var NEWP = { gizli_open: 1, geri_cek: 1, karartma: 1, hat_ac: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
+      var NEWP = { setting_keep: 1, note: 1, gizli_open: 1, geri_cek: 1, karartma: 1, hat_ac: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
       if (NEWP[npp.intent] || TP.detect(raw)) { pendingQ = null; hidePlanCard(); return false; }
       return planAnswer(raw, fromVoice);
     }
     // Bekleyen soruya cevap yerine açık bir yeni komut geldiyse soruyu bırak, komutu işle
     var np = TI.parse(raw, {});
-    var NEWCMD = { gizli_open: 1, geri_cek: 1, karartma: 1, hat_ac: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
+    var NEWCMD = { setting_keep: 1, gizli_open: 1, geri_cek: 1, karartma: 1, hat_ac: 1, setting: 1, list: 1, weekly: 1, help: 1, remind: 1, remind_notime: 1, research: 1, report: 1, matrix: 1 };
     if (NEWCMD[np.intent] || (q.type !== 'ask_task' && (np.intent === 'task_add' || np.intent === 'note'))) { pendingQ = null; return false; }
     if (q.type === 'ask_task') {
       pendingQ = null;
@@ -1660,6 +1660,14 @@
       return;
     }
     if (forceCloud) { askCloud(r0.replace(/^\s*(turan\s*,?\s*)?(buluta sor|yapay zekâya sor|yapay zekaya sor)\s*[:,]?\s*/i, ''), fromVoice, p, true); return; }
+    if (p.intent === 'setting_keep') {
+      var keepMsg = 'Emredersiniz komutanım, bu ayarı değiştirmedim. Arz ederim.';
+      pushChat('user', r0); pushChat('assistant', keepMsg); vreply(keepMsg, fromVoice); return;
+    }
+    if (p.intent === 'research' && p.localOnly) {
+      var privateMsg = 'Komutanım, bu ayarı değiştirmedim. Ayarları Ayarlar ekranından görebilirsiniz. Arz ederim.';
+      pushChat('user', r0); pushChat('assistant', privateMsg); vreply(privateMsg, fromVoice); return;
+    }
     // İletişim komutları (ara / mesaj / arşive sor)
     if (window.TuranComm && (p.intent === 'unknown' || p.intent === 'research') && !/hat[ıi]rlat/i.test(r0)) {
       var cc = window.TuranComm.parse(r0);

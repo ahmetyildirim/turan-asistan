@@ -19,6 +19,7 @@
     s = s.replace(/(^|\s)(?:komutanim|komtanım|komtanim|komutan\s+im)(?=\s|$|[.,!?])/gi, '$1komutanım');
     s = s.replace(/(^|\s)(?:eyzenhaver|ayzenhaver|ayzınhaver|eisenhaver)(?=\s|$|[.,!?])/gi, '$1Eisenhower');
     s = s.replace(/(^|\s)(?:cemma|gema)(?=\s+(?:3|üç|model))/gi, '$1Gemma');
+    s = s.replace(/^(?:(?:ı{2,}|e{2,}|hmm+|hm+)[\s,]+)+(?=\S)/i, '');
     s = s.replace(/(^|\s)siber\s+guvenlik(?=\s|$|[.,!?])/gi, '$1siber güvenlik');
     return s.trim();
   }
@@ -35,13 +36,32 @@
   }
   function days(a, b) { return Math.round((Date.UTC.apply(null, [+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)]) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86400000); }
 
+  /** Açıkça dikte edilen not/görev içeriği emir olarak uygulanmaz */
+  function isDictatedContent(n) {
+    var x = n.replace(/^(?:(?:hey|ey|alo)\s+)?(?:(?:emir\s+eri\s+)?turan(?:\s*[:,]\s*|\s+))?/, '');
+    x = x.replace(/^(?:(?:lutfen|hemen|simdi)\s*,?\s*)+/, '');
+    return /^(?:(?:su|sunu)\s+)?(?:not\s+(?:al|et|dus|yaz)|nota\s+(?:al|ekle))(?:\s|$|[:,])/.test(x)
+      || /^(?:(?:su|bu|yeni|bir)\s+)?(?:gorev|is)\s+(?:kaydet|ekle|olustur|gir)(?:\s|$|[:,])/.test(x)
+      || /^(?:kaydet|listeye\s+ekle|gorevlere\s+ekle|yapilacaklara\s+ekle)(?:\s|$|[:,])/.test(x)
+      || /\bdiye\s+(?:not\s+(?:al|et|dus)|gorev\w*\s+(?:ekle|kaydet)|kaydet|ekle)$/.test(x)
+      || /\s(?:gorev|gorevi|gorevini|is|isi)\s+(?:ekle|kaydet|olustur)$/.test(x)
+      || /\s(?:listeye|gorevlere)\s+ekle$/.test(x);
+  }
+  var NEG_SETTING = /\b(?:ac|kapat|gec|yap|degistir|kullan|baslat|durdur|etkinlestir|cevir)(?:ma|me|mayin|meyin|mayalim|meyelim)\b|\b(?:istemiyorum|istemem|tercih etmiyorum)\b/;
+  var QUESTION_SETTING = /\b(?:nedir|ne demek|ne demektir|ne ise yarar|neden|niye|nicin|nasil|hangi|anlat\w*|acikla\w*)\b|\b(?:acik|kapali|aktif|etkin|devrede)\s+(?:mi|mu)\b/;
+
   /** Cümleden planlama niyeti: first | plan_day | plan_week | breakdown (goal ile) | null */
   function detect(raw) {
     var n = fold(raw), m;
     if (!n) return null;
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,80})\s+(?:adimlara|asamalara|parcalara)\s+(?:bol|ayir)/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:su\s+)?(?:hedefi|isi|gorevi)?\s*planla\s*[:,]\s*(.{3,100})$/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{3,80}?)\s+icin\s+(?:bir\s+)?(?:calisma\s+)?(?:plan|yol haritasi|adim listesi)\w*\s+(?:yap|cikar|hazirla|ver)/)) && !/\b(bugun|yarin|hafta|haftalik|gunluk|benim)\b/.test(m[1])) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
+    if (isDictatedContent(n)) return null;
+    if (/\b(?:planlamayin|yapma|yapmayin|hazirlamayin|cikarmayin|bolme|bolmeyin|ayirma|ayirmayin|duzenlemeyin|istemiyorum|istemem)\b/.test(n)
+      || /\b(?:plan\w*|bunu)\s+(?:iptal et|hazirlama|cikarma|duzenleme)\b/.test(n)
+      || /\b(?:bugunu|gunumu|haftayi|haftami)\s+(?:benim icin\s+)?planlama\b(?!\s*(?:yap|hazirla|cikar))/.test(n)
+      || /\bplan(?:i|imi|lar)?\s+(?:nedir|ne demek|ne demektir|ne ise yarar)\b/.test(n)) return null;
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen)\s*,?\s*)*(.{2,80})\s+(?:adimlara|asamalara|parcalara)\s+(?:bol|ayir)/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen)\s*,?\s*)*(?:su\s+)?(?:hedefi|isi|gorevi)?\s*planla\s*[:,]\s*(.{3,100})$/))) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen)\s*,?\s*)*(.{3,80}?)\s+icin\s+(?:bir\s+)?(?:calisma\s+)?(?:plan|yol haritasi|adim listesi)\w*\s+(?:yap|cikar|hazirla|ver)/)) && !/\b(bugun|yarin|hafta|haftalik|gunluk|benim)\b/.test(m[1])) return { mode: 'breakdown', goal: cleanGoal(raw, m[1]) };
     if (/\b(haftalik (?:calisma |is )?plan\w*|haftalik program\w*|bu hafta(?:yi)? (?:benim )?(?:icin )?plan\w*|haftayi (?:benim icin )?plan\w*|haftami plan\w*|hafta plani)\b/.test(n)) return { mode: 'plan_week' };
     if (/\b(gunluk (?:calisma |is )?plan\w*|bugunku plan\w*|bugun (?:benim )?icin (?:bir )?plan\w*|bugunu (?:benim icin )?(?:planla\w*|duzenle\w*)|gunumu (?:planla\w*|duzenle\w*)|gun plani|planimi (?:hazirla|cikar|yap|ver|arz)|plan (?:hazirla|cikar|yap)$|bugun (?:ne|neler) yap(?:ayim|maliyim))\b/.test(n)) return { mode: 'plan_day' };
     if (/\b(once hangi\w*|hangi gorev\w* basla\w*|hangisinden basla\w*|hangisiyle basla\w*|neyle basla\w*|ilk(?:\s+olarak)? hangi|onceligim ne|oncelik sirasi|ne yapmaliyim once|simdi ne yapayim)\b/.test(n)) return { mode: 'first' };
@@ -50,28 +70,33 @@
   function cleanGoal(raw, g) {
     var s = String(raw || '').trim(), i = fold(s).indexOf(g);
     var out = i >= 0 && s.length === fold(s).length ? s.substr(i, g.length) : g;
-    out = out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/\s*(?:hedefini|hedefi|işini|işi|görevini|projesini|çalışmasını|calismasini)\s*$/i, '').replace(/[.?!]+$/, '').trim();
+    out = out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/^(?:(?:lütfen|lutfen)\s*,?\s*)+/i, '').replace(/\s*(?:hedefini|hedefi|işini|işi|görevini|projesini|çalışmasını|calismasini)\s*$/i, '').replace(/[.?!]+$/, '').trim();
     if (/^(bu|şu|o|bunu|şunu|onu)$/i.test(out)) return '';
     return out.charAt(0).toLocaleUpperCase('tr-TR') + out.slice(1);
   }
   function cleanTarget(raw, g) {
     var s = String(raw || '').trim(), i = fold(s).indexOf(g);
     var out = i >= 0 && s.length === fold(s).length ? s.substr(i, g.length) : g;
-    return out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/^(?:su|şu|bu)\s+/i, '').replace(/[.?!]+$/, '').trim();
+    return out.replace(/^(?:turan\s*,?\s*)/i, '').replace(/^(?:(?:lütfen|lutfen|şimdi|simdi|hemen)\s*,?\s*)+/i, '').replace(/^(?:su|şu|bu)\s+/i, '').replace(/[.?!]+$/, '').trim();
   }
 
   /** Doğal Türkçe sistem düzenleme ve görev öncelik/silme niyeti (yerel model yokken de güvenilir çalışır) */
   function detectSystemAction(raw) {
     var n = fold(raw), m;
     if (!n) return null;
+    if (isDictatedContent(n)) return null;
+    if (NEG_SETTING.test(n)) return null;
+    if (/\b(?:tema\w*|mod\w*|sesli|surekli dinle\w*)\b/.test(n) && QUESTION_SETTING.test(n) && !/\bsekme\w*\b/.test(n)) return null;
     // Düşünme / sohbet kipi (Hızlı / Orta Düşünme / Sosyal-Sohbet)
     if (/\b(hizli\s+(?:dusunme|mod|kip|sohbet|yanit)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'fast' };
     if (/\b(orta\s+(?:dusunme|mod|kip|sohbet)\w*|dengeli\s+(?:mod|kip|sohbet)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'balanced' };
-    if (/\b(sosyal\s+(?:sohbet|mod|kip)\w*|samimi\s+(?:sohbet|mod)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'social' };
+    if (/\b(sosyal[\s-]+(?:sohbet|mod|kip)\w*|samimi\s+(?:sohbet|mod)\w*)(?:\s+(?:mod|kip)\w*)?\s+(?:gec|ac|yap|olsun|kullan)\b/.test(n)) return { type: 'chatStyle', value: 'social' };
     // Tema değiştirme
-    if (/\b(karanlik|koyu|gece)\s+tema\w*/.test(n) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(n)) return { type: 'theme', value: 'dark' };
-    if (/\b(acik|aydinlik|gunduz)\s+tema\w*/.test(n) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(n)) return { type: 'theme', value: 'light' };
-    if (/\botomatik\s+tema\w*/.test(n) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(n)) return { type: 'theme', value: 'auto' };
+    var themeInstead = n.match(/\b(?:karanlik|koyu|gece|acik|aydinlik|gunduz|otomatik)\s+tema\w*\s+yerine\s+(.+)$/);
+    var themeN = themeInstead ? themeInstead[1] : n.replace(/\b(?:karanlik|koyu|gece|acik|aydinlik|gunduz|otomatik)\s+tema(?:dan|den|tan|ten)\b/g, ' ');
+    if (/\b(karanlik|koyu|gece)\s+tema\w*/.test(themeN) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(themeN)) return { type: 'theme', value: 'dark' };
+    if (/\b(acik|aydinlik|gunduz)\s+tema\w*/.test(themeN) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(themeN)) return { type: 'theme', value: 'light' };
+    if (/\botomatik\s+tema\w*/.test(themeN) && /\b(gec|ac|yap|olsun|kullan|degistir|cevir)\b/.test(themeN)) return { type: 'theme', value: 'auto' };
     // Sesli yanıt / sürekli dinleme ayarları
     if (/\b(sesli\s+(?:yanit|cevap|okuma)\w*)\s+(?:ac|etkinlestir|aktif\s+et|baslat)\b/.test(n)) return { type: 'setting', key: 'autoSpeak', value: true };
     if (/\b(sesli\s+(?:yanit|cevap|okuma)\w*)\s+(?:kapat|durdur|devre\s+disi)\b/.test(n) || /\bsessiz\s+mod\w*\s+(?:ac|gec)\b/.test(n)) return { type: 'setting', key: 'autoSpeak', value: false };
@@ -88,12 +113,12 @@
     if (/\b(acik\s+isler|ana\s+ekran\w*|gorev\s+listesi)\s+(?:sekme\w*|ekran\w*)?\s*(?:gec|ac|don|goster)\b/.test(n)) return { type: 'tab', view: 'open' };
     if (/\b(yardim)\s+(?:sekme\w*|ekran\w*)\s*(?:gec|ac|goster)\b/.test(n)) return { type: 'tab', view: 'help' };
     // Görev öncelik değiştirme
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+acil\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: true };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+onemli\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), imp: true };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isinin|gorevinin|isini|gorevini)\s+aciliyet\w*\s+(?:kaldir\w*|cikar\w*|al\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+(?:acil\s+degil\s+yap\w*|acilden\s+cikar\w*|normal\s+yap\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen|simdi|hemen)\s*,?\s*)*(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+acil\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: true };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen|simdi|hemen)\s*,?\s*)*(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+onemli\s+(?:yap(?:ar|abilir)?|isaretle\w*|olarak\s+isaretle\w*|olsun)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), imp: true };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen|simdi|hemen)\s*,?\s*)*(.{2,70}?)\s+(?:isinin|gorevinin|isini|gorevini)\s+aciliyet\w*\s+(?:kaldir\w*|cikar\w*|al\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen|simdi|hemen)\s*,?\s*)*(.{2,70}?)\s+(?:isini|gorevini|isi|gorevi)\s+(?:acil\s+degil\s+yap\w*|acilden\s+cikar\w*|normal\s+yap\w*)\b/))) return { type: 'reprioritize', target: cleanTarget(raw, m[1]), acil: false };
     // Tekil görev silme (toplu silmeye asla izin verilmez)
-    if ((m = n.match(/^(?:turan\s*,?\s*)?(.{2,70}?)\s+(?:isini|gorevini|notunu|hatirlatmasini)\s+sil(?:er|ebilir)?\b/))) {
+    if ((m = n.match(/^(?:turan\s*,?\s*)?(?:(?:lutfen|simdi|hemen)\s*,?\s*)*(.{2,70}?)\s+(?:isini|gorevini|notunu|hatirlatmasini)\s+sil(?:er|ebilir)?\b/))) {
       var tg = cleanTarget(raw, m[1]);
       if (tg && !/\b(tum\w*|hepsi\w*|butun\w*|her\s+sey\w*|tamam\w*)\b/.test(fold(tg))) return { type: 'task_delete', target: tg };
     }
@@ -391,6 +416,14 @@
   var ALLOWED_THEMES = { dark: 1, light: 1, auto: 1 };
   var ALLOWED_SETTINGS = { autoSpeak: 1, contListen: 1, wakeWord: 1 };
 
+  function actionFlag(v) {
+    if (typeof v === 'string') {
+      var f = fold(v);
+      return f === 'true' || f === 'evet' || f === '1';
+    }
+    return !!v;
+  }
+
   function sanitizeAction(obj) {
     if (!obj || typeof obj !== 'object') return null;
     var tur = String(obj.tur || '').trim().toLowerCase();
@@ -399,7 +432,7 @@
       var metin = String(obj.metin || '').trim().slice(0, 140);
       if (!metin) return null;
       var tarih = typeof obj.tarih === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.tarih.trim()) ? obj.tarih.trim() : '';
-      return { tur: tur, metin: metin, acil: !!obj.acil, onemli: !!obj.onemli, tarih: tarih };
+      return { tur: tur, metin: metin, acil: actionFlag(obj.acil), onemli: actionFlag(obj.onemli), tarih: tarih };
     }
     if (tur === 'gorev_tamamla' || tur === 'gorev_sil') {
       var h = String(obj.hedef || '').trim().slice(0, 100);
@@ -465,7 +498,9 @@
 
   /** Doğal sohbet çıktısını temizler: eylem etiketlerini ayırır, markdown gürültüsünü temizler, sayıları korur */
   function tidyConversational(rawText) {
-    var parsed = parseActionTags(rawText);
+    // Modelin uydurduğu sonraki kullanıcı turundaki eylemler de atılır.
+    var body = String(rawText || '').split(/\n\s*(?:Komutan|Soru|Kullanıcı)\s*:/i)[0];
+    var parsed = parseActionTags(body);
     var t = parsed.text
       .replace(/^\s*(?:Turan|Yanıt|Asistan)\s*:\s*/i, '')
       .split(/\n\s*(?:Komutan|Soru|Kullanıcı)\s*:/i)[0]

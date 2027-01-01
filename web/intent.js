@@ -251,6 +251,19 @@
   function onOff(l) { return /(kapat|kapa|devre dışı|durdur|iptal|sustur|kes)\b/.test(l) ? false : /(aç|etkinleştir|başlat|çalıştır|aktif)/.test(l) ? true : null; }
   function parseSetting(l) {
     var v;
+    var themeInstead = l.match(/(?:karanlık|koyu|gece|açık|aydınlık|gündüz|beyaz|otomatik|siyah)\s+(?:tema\S*|mod\S*)\s+yerine\s+(.+)$/);
+    if (themeInstead) {
+      var replacement = parseSetting(themeInstead[1]);
+      if (replacement && replacement.key === 'theme') return replacement;
+    }
+    var fromTheme = /(?:karanlık|koyu|gece|açık|aydınlık|gündüz|otomatik)\s+(?:tema|mod)(?:dan|den|tan|ten)/g;
+    if (fromTheme.test(l)) {
+      var remainingTheme = l.replace(fromTheme, ' ').trim();
+      if (/tema|mod/.test(remainingTheme)) {
+        var nextTheme = parseSetting(remainingTheme);
+        if (nextTheme && nextTheme.key === 'theme') return nextTheme;
+      }
+    }
     var sr = parseSpeechRate(l); if (sr) return sr;
     if (/hassas b[öo]lge/.test(l) && (v = onOff(l)) !== null) return { key: 'secureZone', value: v };
     if (/sesli okuma|otomatik okuma|sesli oku|sesli yanıt|sesli cevap/.test(l) && (v = onOff(l)) !== null) return { key: 'autoSpeak', value: v };
@@ -302,7 +315,35 @@
     // Gizli Hat: hiçbir zaman bulut/çözümleme yok; yalnızca ekranı aç (mesaj içeriği sesle alınmaz)
     if (/gizli\s*hat/.test(l) || /\bonion\b|\.onion|0x[0-9a-f]{20,}/.test(l)) return R('gizli_open', null, 1);
     if (/^(yardım|neler yapabilirsin|ne yapabilirsin|komutlar(ı söyle)?|komut listesi)\b/.test(l)) return R('help');
-    var st = parseSetting(l); if (st) return R('setting', st);
+    var dictated = t.match(/^(?:şunu\s+)?(?:not al|not et|not düş|nota (?:al|ekle)|not yaz)\s*[:,]?\s+(.+)$/i)
+      || t.match(/^(.+?)\s+diye\s+not\s+(?:al|et|düş)$/i);
+    if (dictated) {
+      var dictatedText = dictated[1].replace(/(^|\s)acil(\s+olarak)?(?=\s|$)/i, ' ').trim();
+      if (dictatedText) return R('note', { text: cap(dictatedText), acil: /(^|\s)acil(en)?(\s|$)/.test(l) });
+    }
+    var st = parseSetting(l);
+    // Açık görev kaydı, içeriğindeki ayar sözcüklerini çalıştırmamalı.
+    var dictatedTask = /^(?:(?:şu|bu|yeni|bir)\s+)?(?:görev(?:i|ini)?|iş(?:i|ini)?|konu(?:yu)?)\s+(?:kaydet|ekle|oluştur|gir)\s*[:,]?\s+.+$/i.test(t)
+      || /^(?:kaydet|listeye ekle|görevlere ekle|yapılacaklara ekle|yeni görev)\s*[:,]?\s+.+$/i.test(t)
+      || /^.+?\s+(?:(?:diye\s+)?(?:görev(?:ini|i)?|iş(?:ini|i)?)\s+(?:kaydet|ekle|oluştur)|diye\s+(?:kaydet|ekle)|listeye ekle|görevlere ekle)$/i.test(t);
+    if (st && dictatedTask) st = null;
+    if (st) {
+      var sf = fold(l);
+      var settingNeg = /\b(?:ac|kapat|gec|yap|degistir|kullan|baslat|durdur|etkinlestir|cevir|artir|azalt)(?:ma|me|mayin|meyin|mayalim|meyelim)\b|\b(?:istemiyorum|istemem|tercih etmiyorum)\b/.test(sf);
+      var settingQ = /\b(?:nedir|ne demek|ne demektir|ne ise yarar|neden|niye|nicin|nasil|hangi|anlat\w*|acikla\w*)\b/.test(sf)
+        || /\b(?:acik|kapali|aktif|etkin|devrede)\s+(?:mi|mu)\b/.test(sf);
+      if (settingNeg) {
+        var keep = R('setting_keep', { key: st.key }, 0.95);
+        keep.localOnly = true;
+        return keep;
+      }
+      if (settingQ) {
+        var question = R('research', { q: t.replace(/\?$/, '') });
+        question.localOnly = st.key === 'speechRate' || st.key === 'wakeWord';
+        return question;
+      }
+      return R('setting', st);
+    }
     // v1.5.1 tekmil raporu (PDF)
     if (/(tekmil|durum|görev) raporu|raporu? (çıkar|hazırla|paylaş|oluştur)|pdf (rapor|tekmil)|tekmil (pdf|çıkar)/.test(l) && !/(kaydet|ekle|hatırlat)$/.test(l))
       return R('report', { range: /hafta/.test(l) ? 'week' : 'today' });
